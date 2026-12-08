@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState }  from "react";
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -40,6 +40,8 @@ import {
   Terminal,
   Lightbulb,
   Sliders,
+  Sparkles,
+  Loader2,
 } from "lucide-react";
 
 type ComponentKind = "users" | "balancer" | "server" | "cache" | "database";
@@ -57,7 +59,14 @@ type SystemNodeData = {
 
 type SystemNode = Node<SystemNodeData, "system">;
 
-// 1. High-Craft Glass Node Card (Top Specular Shine + Tabular Metrics)
+const VALID_KINDS: ComponentKind[] = [
+  "users",
+  "balancer",
+  "server",
+  "cache",
+  "database",
+];
+
 function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
   const cardTheme: Record<HealthStatus, string> = {
     idle: "border-white/15 bg-[#10131C]/90 hover:border-white/30",
@@ -237,7 +246,7 @@ const nodeTypes = {
 const DEFAULT_LIMITS: Record<ComponentKind, { name: string; limit: number }> = {
   users: { name: "Users", limit: 300 },
   balancer: { name: "Load Balancer", limit: 1000 },
-  server: { name: "Server", limit: 150 },
+  server: { name: "Server", limit: 160 },
   cache: { name: "Redis Cache", limit: 85 },
   database: { name: "Database", limit: 80 },
 };
@@ -251,19 +260,19 @@ const PRESETS: Record<
       {
         id: "users-1",
         type: "system",
-        position: { x: 80, y: 200 },
+        position: { x: 80, y: 210 },
         data: { kind: "users", name: "Users", limit: 400, load: 0, status: "idle" },
       },
       {
         id: "server-1",
         type: "system",
-        position: { x: 400, y: 200 },
+        position: { x: 400, y: 210 },
         data: { kind: "server", name: "Server 1", limit: 120, load: 0, status: "idle" },
       },
       {
         id: "db-1",
         type: "system",
-        position: { x: 720, y: 200 },
+        position: { x: 720, y: 210 },
         data: { kind: "database", name: "Database 1", limit: 80, load: 0, status: "idle" },
       },
     ],
@@ -277,43 +286,43 @@ const PRESETS: Record<
       {
         id: "u1",
         type: "system",
-        position: { x: 60, y: 200 },
+        position: { x: 60, y: 210 },
         data: { kind: "users", name: "Users", limit: 360, load: 0, status: "idle" },
       },
       {
         id: "lb1",
         type: "system",
-        position: { x: 340, y: 200 },
+        position: { x: 340, y: 210 },
         data: { kind: "balancer", name: "Load Balancer", limit: 1000, load: 0, status: "idle" },
       },
       {
         id: "s1",
         type: "system",
-        position: { x: 640, y: 60 },
-        data: { kind: "server", name: "Server 1", limit: 150, load: 0, status: "idle" },
+        position: { x: 640, y: 70 },
+        data: { kind: "server", name: "Server 1", limit: 160, load: 0, status: "idle" },
       },
       {
         id: "s2",
         type: "system",
-        position: { x: 640, y: 200 },
-        data: { kind: "server", name: "Server 2", limit: 150, load: 0, status: "idle" },
+        position: { x: 640, y: 210 },
+        data: { kind: "server", name: "Server 2", limit: 160, load: 0, status: "idle" },
       },
       {
         id: "s3",
         type: "system",
-        position: { x: 640, y: 340 },
-        data: { kind: "server", name: "Server 3", limit: 150, load: 0, status: "idle" },
+        position: { x: 640, y: 350 },
+        data: { kind: "server", name: "Server 3", limit: 160, load: 0, status: "idle" },
       },
       {
         id: "c1",
         type: "system",
-        position: { x: 940, y: 200 },
+        position: { x: 940, y: 210 },
         data: { kind: "cache", name: "Redis Cache", limit: 85, load: 0, status: "idle" },
       },
       {
         id: "d1",
         type: "system",
-        position: { x: 1220, y: 200 },
+        position: { x: 1200, y: 210 },
         data: { kind: "database", name: "Database 1", limit: 80, load: 0, status: "idle" },
       },
     ],
@@ -333,37 +342,37 @@ const PRESETS: Record<
       {
         id: "u1",
         type: "system",
-        position: { x: 60, y: 190 },
+        position: { x: 60, y: 200 },
         data: { kind: "users", name: "IPL Sale Rush", limit: 900, load: 0, status: "idle" },
       },
       {
         id: "lb1",
         type: "system",
-        position: { x: 350, y: 190 },
+        position: { x: 350, y: 200 },
         data: { kind: "balancer", name: "Load Balancer", limit: 1000, load: 0, status: "idle" },
       },
       {
         id: "s1",
         type: "system",
-        position: { x: 650, y: 105 },
+        position: { x: 650, y: 115 },
         data: { kind: "server", name: "Server 1", limit: 300, load: 0, status: "idle" },
       },
       {
         id: "s2",
         type: "system",
-        position: { x: 650, y: 275 },
+        position: { x: 650, y: 285 },
         data: { kind: "server", name: "Server 2", limit: 300, load: 0, status: "idle" },
       },
       {
         id: "c1",
         type: "system",
-        position: { x: 950, y: 190 },
+        position: { x: 950, y: 200 },
         data: { kind: "cache", name: "Redis Cache", limit: 85, load: 0, status: "idle" },
       },
       {
         id: "d1",
         type: "system",
-        position: { x: 1230, y: 190 },
+        position: { x: 1210, y: 200 },
         data: { kind: "database", name: "Database 1", limit: 120, load: 0, status: "idle" },
       },
     ],
@@ -559,7 +568,6 @@ function calculateSimulation(currentNodes: SystemNode[], currentEdges: Edge[]) {
   return { updatedNodes, updatedEdges, logs, fixes, latencyMs };
 }
 
-// 2. Real-Time Dynamic SVG Area Chart (Grafana Style)
 function LatencyAreaChart({
   history,
   status,
@@ -629,6 +637,12 @@ function ModernStudioApp() {
   const [latencyHistory, setLatencyHistory] = useState<number[]>([
     34, 38, 36, 44, 48, INITIAL_SIM.latencyMs,
   ]);
+
+  // AI Architect States
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
   const { fitView } = useReactFlow();
 
   const selectedNode = useMemo(
@@ -730,9 +744,88 @@ function ModernStudioApp() {
     const preset = PRESETS[key];
     setActivePreset(key);
     setSelectedNodeId(null);
+    setAiError(null);
     runSimulation(preset.nodes, preset.edges, `▶ Loaded "${key.toUpperCase()}" scenario.`);
     if (key === "crash" || key === "spike") setActiveTab("advisor");
-    setTimeout(() => fitView({ padding: 0.35, duration: 450 }), 40);
+    setTimeout(() => fitView({ padding: 0.42, duration: 450 }), 40);
+  };
+
+  // Call Gemini AI Backend Route
+  const generateWithAI = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!aiPrompt.trim() || isGenerating) return;
+
+    setIsGenerating(true);
+    setAiError(null);
+    setActivePreset(null);
+    setSelectedNodeId(null);
+
+    try {
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: aiPrompt }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to generate architecture");
+      }
+
+      type RawNode = {
+        id: string;
+        kind: ComponentKind;
+        name: string;
+        limit: number;
+        x: number;
+        y: number;
+      };
+      type RawEdge = { id: string; source: string; target: string };
+
+      const aiNodes: SystemNode[] = (data.nodes ?? []).map(
+        (n: RawNode, idx: number) => {
+          const safeKind: ComponentKind = VALID_KINDS.includes(n.kind)
+            ? n.kind
+            : "server";
+          return {
+            id: String(n.id || `ai-${idx}`),
+            type: "system",
+            position: {
+              x: typeof n.x === "number" ? n.x : 100 + idx * 280,
+              y: typeof n.y === "number" ? n.y : 200,
+            },
+            data: {
+              kind: safeKind,
+              name: String(n.name || safeKind),
+              limit: Math.max(20, Number(n.limit) || 100),
+              load: 0,
+              status: "idle",
+            },
+          };
+        }
+      );
+
+      const aiEdges: Edge[] = (data.edges ?? []).map(
+        (ed: RawEdge, idx: number) => ({
+          id: String(ed.id || `ai-e-${idx}`),
+          source: String(ed.source),
+          target: String(ed.target),
+        })
+      );
+
+      if (aiNodes.length === 0) {
+        throw new Error("AI returned empty architecture. Try a clearer prompt.");
+      }
+
+      runSimulation(aiNodes, aiEdges, `✨ AI: ${data.summary}`);
+      setActiveTab("logs");
+      setAiPrompt("");
+      setTimeout(() => fitView({ padding: 0.42, duration: 500 }), 50);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   const triggerTrafficSpike = () => {
@@ -841,9 +934,8 @@ function ModernStudioApp() {
 
   return (
     <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#07090F] text-zinc-100">
-      {/* 1. UNIFIED MODERN TOP STUDIO NAVBAR */}
+      {/* 1. UNIFIED TOP STUDIO NAVBAR */}
       <header className="relative z-30 flex h-14 shrink-0 items-center justify-between border-b border-white/10 bg-[#0B0E17]/95 px-5 shadow-[inset_0_-1px_0_rgba(255,255,255,0.06)] backdrop-blur-2xl">
-        {/* Left: Brand Logo */}
         <div className="flex items-center gap-2.5 whitespace-nowrap">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-400 to-teal-500 text-zinc-950 shadow-md shadow-emerald-500/20">
             <Activity className="h-4 w-4" strokeWidth={2.5} />
@@ -851,12 +943,11 @@ function ModernStudioApp() {
           <span className="text-base font-extrabold tracking-tight text-white">
             Arch<span className="text-emerald-400">Pulse</span>
           </span>
-          <span className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-            v1.0
+          <span className="rounded-md border border-emerald-400/25 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+            AI v2.0
           </span>
         </div>
 
-        {/* Center: Apple/Linear-Style Segmented Scenario Switcher */}
         <div className="flex items-center gap-1 whitespace-nowrap rounded-xl border border-white/10 bg-black/40 p-1">
           <button
             onClick={() => loadPreset("crash")}
@@ -890,7 +981,6 @@ function ModernStudioApp() {
           </button>
         </div>
 
-        {/* Right: Action Controls (True Solid Red Stop Button) */}
         <div className="flex items-center gap-2 whitespace-nowrap">
           {isRunning && (
             <>
@@ -948,17 +1038,46 @@ function ModernStudioApp() {
           className={`pointer-events-none absolute inset-0 transition-all duration-700 ${bgGlow}`}
         />
 
-        {/* CENTERED MODERN EDITORIAL HERO HEADLINE */}
-        <div className="pointer-events-none absolute top-4 left-1/2 z-20 -translate-x-1/2 text-center">
-          <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#0D111A]/85 px-3 py-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-zinc-300">
-              Interactive System Design Sandbox
-            </span>
-          </div>
-          <h1 className="mt-2 whitespace-nowrap bg-gradient-to-b from-white via-zinc-100 to-zinc-400 bg-clip-text text-2xl font-extrabold tracking-tight text-transparent">
+        {/* CENTERED HEADLINE + AI ARCHITECT PROMPT BAR */}
+        <div className="pointer-events-none absolute top-3.5 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center">
+          <h1 className="whitespace-nowrap bg-gradient-to-b from-white via-zinc-100 to-zinc-400 bg-clip-text text-xl font-extrabold tracking-tight text-transparent">
             Simulate Traffic Spikes &amp; Server Crashes Live
           </h1>
+
+          {/* Sleek Gemini AI Input Bar */}
+          <form
+            onSubmit={generateWithAI}
+            className="pointer-events-auto mt-2 flex w-[470px] items-center gap-2 rounded-xl border border-white/15 bg-[#0D111A]/95 p-1.5 shadow-[0_12px_35px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-2xl"
+          >
+            <Sparkles className="ml-2 h-4 w-4 shrink-0 text-amber-400" />
+            <input
+              type="text"
+              value={aiPrompt}
+              onChange={(e) => setAiPrompt(e.target.value)}
+              placeholder='Ask AI: "Zomato backend for 800 req/s"'
+              className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder-zinc-500 outline-none"
+            />
+            <button
+              type="submit"
+              disabled={isGenerating || !aiPrompt.trim()}
+              className="flex shrink-0 items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-zinc-950 transition hover:bg-amber-300 disabled:opacity-50"
+            >
+              {isGenerating ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Designing...
+                </>
+              ) : (
+                "Generate"
+              )}
+            </button>
+          </form>
+
+          {aiError && (
+            <p className="pointer-events-auto mt-1.5 rounded-lg border border-red-500/40 bg-red-950/90 px-3 py-1 text-[11px] text-red-300">
+              {aiError}
+            </p>
+          )}
         </div>
 
         {/* FULL-SCREEN CAD BLUEPRINT CANVAS */}
@@ -979,7 +1098,7 @@ function ModernStudioApp() {
           onPaneClick={() => setSelectedNodeId(null)}
           style={{ background: "transparent" }}
           fitView
-          fitViewOptions={{ padding: 0.36 }}
+          fitViewOptions={{ padding: 0.42 }}
         >
           <Background
             id="minor-grid"
@@ -996,7 +1115,7 @@ function ModernStudioApp() {
           <Controls className="!bottom-14 !left-4 !rounded-xl !border !border-white/10 !bg-[#0D111A]/90 !backdrop-blur-xl [&>button]:!border-white/10 [&>button]:!bg-transparent [&>button]:!text-zinc-300 hover:[&>button]:!bg-white/10" />
         </ReactFlow>
 
-        {/* FLOATING LEFT TELEMETRY + REAL-TIME AREA CHART */}
+        {/* FLOATING LEFT TELEMETRY + AREA CHART */}
         <div className="pointer-events-none absolute top-5 left-4 z-20 w-64 rounded-2xl border border-white/10 bg-[#0D111A]/90 p-4 shadow-[0_20px_50px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-2xl">
           <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
             <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-zinc-400">
@@ -1060,9 +1179,8 @@ function ModernStudioApp() {
           </div>
         </div>
 
-        {/* FLOATING RIGHT TABBED INSPECTOR & CONSOLE */}
+        {/* FLOATING RIGHT TABBED PANEL */}
         <div className="pointer-events-auto absolute top-5 right-4 z-20 w-80 overflow-hidden rounded-2xl border border-white/10 bg-[#0D111A]/90 shadow-[0_20px_50px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-2xl">
-          {/* Clean 3-Tab Switcher */}
           <div className="grid grid-cols-3 border-b border-white/10 bg-black/30 p-1">
             <button
               onClick={() => setActiveTab("advisor")}
@@ -1104,9 +1222,8 @@ function ModernStudioApp() {
               <div>
                 {autoFixes.length === 0 ? (
                   <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs leading-relaxed text-emerald-200">
-                    ✅ Architecture is healthy! Try clicking{" "}
-                    <strong>Kill Server</strong> or <strong>+300 Spike</strong> to
-                    stress-test failover.
+                    ✅ Architecture is healthy! Try <strong>Ask AI</strong> above
+                    or click <strong>Kill Server</strong> to test failover.
                   </div>
                 ) : (
                   <ul className="space-y-2">
