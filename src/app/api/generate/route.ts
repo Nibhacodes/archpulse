@@ -5,8 +5,6 @@ export async function POST(req: Request) {
     const rawKey = process.env.GROQ_API_KEY ?? "";
     const apiKey = rawKey.trim().replace(/^["']|["']$/g, "");
 
-    console.log("Groq Key -> Prefix:", apiKey.slice(0, 4), "| Length:", apiKey.length);
-
     if (!apiKey) {
       return NextResponse.json(
         { error: "GROQ_API_KEY is missing in .env.local" },
@@ -16,17 +14,29 @@ export async function POST(req: Request) {
 
     const body = await req.json();
     const userPrompt = String(body.prompt ?? "").trim();
-    if (!userPrompt) {
+    if (userPrompt.length < 3) {
       return NextResponse.json(
-        { error: "Please enter a prompt." },
+        { error: "Please describe an app or backend (e.g. 'Zomato for 900 req/s')." },
         { status: 400 }
       );
     }
 
-    const systemInstruction = `You are a Principal System Architect. Convert the user's request into a valid JSON object representing a left-to-right system architecture graph.
+    const systemInstruction = `You are a Principal System Architect.
 
+STEP 1 — VALIDATE THE REQUEST:
+Check if the user's input is genuinely about designing a software system, app, website, API, network, or backend traffic architecture (e.g. "Zomato backend", "chat app for 500 users", "broken monolith with 400 req/s").
+If the input is a greeting, a person's name (like "hi nibha"), gibberish, or unrelated to software/system architecture, return ONLY:
+{
+  "isValid": false,
+  "error": "Please enter a valid app or backend prompt (e.g. 'Zomato backend for 900 req/s').",
+  "nodes": [],
+  "edges": []
+}
+
+STEP 2 — IF VALID, DESIGN THE ARCHITECTURE:
 Return ONLY a JSON object in this exact format:
 {
+  "isValid": true,
   "summary": "Short 1-sentence architectural explanation",
   "nodes": [
     { "id": "u1", "kind": "users", "name": "Users", "limit": 900, "x": 60, "y": 210 },
@@ -46,6 +56,8 @@ Strict Rules:
   - server(s): x=640, y spaced vertically (e.g. 70, 210, 350)
   - cache: x=940, y=210
   - database: x=1200, y=210
+- CRITICAL WIRING RULE: Connect sequentially left-to-right: users -> balancer -> each server -> cache -> database. NEVER connect servers directly to database if a cache node exists!
+- Keep capacities realistic: unless the user asks for a broken/crashing system, set server and database limits comfortably higher than their expected load so the design stays healthy.
 - For "users", limit = incoming req/s (integer).
 - For "cache", limit = cache hit percentage between 50 and 95 (integer).
 - For "server" and "database", limit = max capacity req/s (integer).
@@ -62,7 +74,7 @@ Strict Rules:
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: systemInstruction },
-          { role: "user", content: `Design architecture for: ${userPrompt}` },
+          { role: "user", content: userPrompt },
         ],
       }),
     });
@@ -77,6 +89,22 @@ Strict Rules:
 
     const content = data?.choices?.[0]?.message?.content ?? "{}";
     const parsed = JSON.parse(content);
+
+    if (
+      parsed.isValid === false ||
+      !Array.isArray(parsed.nodes) ||
+      parsed.nodes.length === 0
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            parsed.error ||
+            "Please enter a valid app or backend prompt (e.g. 'Zomato backend for 900 req/s').",
+        },
+        { status: 400 }
+      );
+    }
+
     return NextResponse.json(parsed);
   } catch (err) {
     const message =
