@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useMemo, useState }  from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -22,6 +22,7 @@ import {
 import "@xyflow/react/style.css";
 import {
   Users,
+  Shield,
   Scale,
   Server,
   Zap,
@@ -42,10 +43,24 @@ import {
   Sliders,
   Sparkles,
   Loader2,
+  ChevronUp,
+  ChevronDown,
 } from "lucide-react";
 
-type ComponentKind = "users" | "balancer" | "server" | "cache" | "database";
-type HealthStatus = "idle" | "healthy" | "warning" | "crashed" | "killed";
+type ComponentKind =
+  | "users"
+  | "firewall"
+  | "balancer"
+  | "server"
+  | "cache"
+  | "database";
+type HealthStatus =
+  | "idle"
+  | "healthy"
+  | "warning"
+  | "crashed"
+  | "killed"
+  | "blocking";
 type PanelTab = "settings" | "advisor" | "logs";
 
 type SystemNodeData = {
@@ -53,6 +68,7 @@ type SystemNodeData = {
   name: string;
   limit: number;
   load: number;
+  blocked?: number;
   status: HealthStatus;
   killed?: boolean;
 };
@@ -61,6 +77,7 @@ type SystemNode = Node<SystemNodeData, "system">;
 
 const VALID_KINDS: ComponentKind[] = [
   "users",
+  "firewall",
   "balancer",
   "server",
   "cache",
@@ -74,6 +91,8 @@ function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
       "border-emerald-500/75 bg-[#0B1714]/90 shadow-[0_0_30px_rgba(16,185,129,0.18),inset_0_1px_0_rgba(255,255,255,0.1)]",
     warning:
       "border-amber-500/85 bg-[#191409]/90 shadow-[0_0_30px_rgba(245,158,11,0.22),inset_0_1px_0_rgba(255,255,255,0.1)]",
+    blocking:
+      "border-cyan-400/90 bg-[#081820]/95 shadow-[0_0_30px_rgba(6,182,212,0.28),inset_0_1px_0_rgba(255,255,255,0.1)]",
     crashed:
       "border-red-500 bg-[#220808]/95 shadow-[0_0_36px_rgba(239,68,68,0.45),inset_0_1px_0_rgba(255,255,255,0.1)] animate-pulse",
     killed:
@@ -84,6 +103,7 @@ function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
     idle: "bg-zinc-500",
     healthy: "bg-emerald-400 shadow-[0_0_8px_#34d399]",
     warning: "bg-amber-400 shadow-[0_0_8px_#fbbf24]",
+    blocking: "bg-cyan-400 shadow-[0_0_8px_#22d3ee]",
     crashed: "bg-red-500 shadow-[0_0_10px_#ef4444]",
     killed: "bg-red-600",
   };
@@ -92,6 +112,7 @@ function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
     idle: "bg-white/5 text-zinc-400 border-white/10",
     healthy: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
     warning: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+    blocking: "bg-cyan-500/20 text-cyan-300 border-cyan-400/40",
     crashed: "bg-red-600 text-white border-red-400",
     killed: "bg-zinc-900 text-red-500 border-red-600/40",
   };
@@ -100,6 +121,10 @@ function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
     users: {
       wrap: "bg-sky-500/15 border-sky-400/30",
       icon: <Users className="h-4 w-4 text-sky-400" />,
+    },
+    firewall: {
+      wrap: "bg-cyan-500/15 border-cyan-400/30",
+      icon: <Shield className="h-4 w-4 text-cyan-300" />,
     },
     balancer: {
       wrap: "bg-amber-500/15 border-amber-400/30",
@@ -123,8 +148,10 @@ function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
     ? "NODE OFFLINE"
     : data.kind === "users"
     ? `${data.limit} req/s outgoing`
+    : data.kind === "firewall"
+    ? `Rate Limit: ${data.limit} req/s`
     : data.kind === "balancer"
-    ? "Round-Robin Splitter"
+    ? "L7 Traffic Splitter"
     : data.kind === "cache"
     ? `${data.limit}% cache hit`
     : `Cap: ${data.limit} req/s`;
@@ -199,6 +226,8 @@ function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
               ? "CRASH"
               : data.status === "killed"
               ? "DEAD"
+              : data.status === "blocking"
+              ? "ACTIVE"
               : data.status}
           </span>
         )}
@@ -206,26 +235,49 @@ function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
 
       {data.status !== "idle" && data.kind !== "users" && !data.killed && (
         <div className="mt-3 border-t border-white/10 pt-2.5">
-          <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
-            <span className="text-zinc-400">
-              LOAD {hasBar ? `(${pct}%)` : ""}
-            </span>
-            <span
-              className={`whitespace-nowrap font-bold ${
-                data.status === "crashed" ? "text-red-400" : "text-zinc-100"
-              }`}
-            >
-              {data.load} req/s
-            </span>
-          </div>
-
-          {hasBar && (
-            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${barColor}`}
-                style={{ width: `${Math.min(100, pct)}%` }}
-              />
+          {data.kind === "firewall" ? (
+            <div className="space-y-1 font-mono text-[11px] tabular-nums">
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-400">ALLOWED</span>
+                <span className="font-bold text-emerald-400">
+                  {Math.min(data.load, data.limit)} req/s
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-400">DROPPED</span>
+                <span
+                  className={`font-bold ${
+                    (data.blocked ?? 0) > 0 ? "text-amber-400" : "text-zinc-500"
+                  }`}
+                >
+                  {data.blocked ?? 0} req/s
+                </span>
+              </div>
             </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
+                <span className="text-zinc-400">
+                  LOAD {hasBar ? `(${pct}%)` : ""}
+                </span>
+                <span
+                  className={`whitespace-nowrap font-bold ${
+                    data.status === "crashed" ? "text-red-400" : "text-zinc-100"
+                  }`}
+                >
+                  {data.load} req/s
+                </span>
+              </div>
+
+              {hasBar && (
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${barColor}`}
+                    style={{ width: `${Math.min(100, pct)}%` }}
+                  />
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
@@ -245,6 +297,7 @@ const nodeTypes = {
 
 const DEFAULT_LIMITS: Record<ComponentKind, { name: string; limit: number }> = {
   users: { name: "Users", limit: 300 },
+  firewall: { name: "Edge WAF", limit: 450 },
   balancer: { name: "Load Balancer", limit: 1000 },
   server: { name: "Server", limit: 160 },
   cache: { name: "Redis Cache", limit: 85 },
@@ -252,7 +305,7 @@ const DEFAULT_LIMITS: Record<ComponentKind, { name: string; limit: number }> = {
 };
 
 const PRESETS: Record<
-  "crash" | "scaled" | "spike",
+  "crash" | "scaled" | "spike" | "ddos",
   { nodes: SystemNode[]; edges: Edge[] }
 > = {
   crash: {
@@ -343,7 +396,7 @@ const PRESETS: Record<
         id: "u1",
         type: "system",
         position: { x: 60, y: 200 },
-        data: { kind: "users", name: "IPL Sale Rush", limit: 900, load: 0, status: "idle" },
+        data: { kind: "users", name: "Flash Sale Traffic", limit: 900, load: 0, status: "idle" },
       },
       {
         id: "lb1",
@@ -382,6 +435,69 @@ const PRESETS: Record<
       { id: "e-lb-s2", source: "lb1", target: "s2" },
       { id: "e-s1-c", source: "s1", target: "c1" },
       { id: "e-s2-c", source: "s2", target: "c1" },
+      { id: "e-c-d", source: "c1", target: "d1" },
+    ],
+  },
+  ddos: {
+    nodes: [
+      {
+        id: "u1",
+        type: "system",
+        position: { x: 40, y: 210 },
+        data: { kind: "users", name: "DDoS Flood", limit: 3000, load: 0, status: "idle" },
+      },
+      {
+        id: "fw1",
+        type: "system",
+        position: { x: 300, y: 210 },
+        data: { kind: "firewall", name: "Edge WAF", limit: 450, load: 0, status: "idle" },
+      },
+      {
+        id: "lb1",
+        type: "system",
+        position: { x: 560, y: 210 },
+        data: { kind: "balancer", name: "Load Balancer", limit: 1000, load: 0, status: "idle" },
+      },
+      {
+        id: "s1",
+        type: "system",
+        position: { x: 820, y: 70 },
+        data: { kind: "server", name: "Server 1", limit: 200, load: 0, status: "idle" },
+      },
+      {
+        id: "s2",
+        type: "system",
+        position: { x: 820, y: 210 },
+        data: { kind: "server", name: "Server 2", limit: 200, load: 0, status: "idle" },
+      },
+      {
+        id: "s3",
+        type: "system",
+        position: { x: 820, y: 350 },
+        data: { kind: "server", name: "Server 3", limit: 200, load: 0, status: "idle" },
+      },
+      {
+        id: "c1",
+        type: "system",
+        position: { x: 1080, y: 210 },
+        data: { kind: "cache", name: "Redis Cache", limit: 85, load: 0, status: "idle" },
+      },
+      {
+        id: "d1",
+        type: "system",
+        position: { x: 1340, y: 210 },
+        data: { kind: "database", name: "Database 1", limit: 100, load: 0, status: "idle" },
+      },
+    ],
+    edges: [
+      { id: "e-u-fw", source: "u1", target: "fw1" },
+      { id: "e-fw-lb", source: "fw1", target: "lb1" },
+      { id: "e-lb-s1", source: "lb1", target: "s1" },
+      { id: "e-lb-s2", source: "lb1", target: "s2" },
+      { id: "e-lb-s3", source: "lb1", target: "s3" },
+      { id: "e-s1-c", source: "s1", target: "c1" },
+      { id: "e-s2-c", source: "s2", target: "c1" },
+      { id: "e-s3-c", source: "s3", target: "c1" },
       { id: "e-c-d", source: "c1", target: "d1" },
     ],
   },
@@ -426,6 +542,8 @@ function calculateSimulation(currentNodes: SystemNode[], currentEdges: Edge[]) {
 
     const outgoingTraffic = node.data.killed
       ? 0
+      : node.data.kind === "firewall"
+      ? Math.min(incoming, node.data.limit)
       : node.data.kind === "cache"
       ? Math.round(incoming * (1 - node.data.limit / 100))
       : incoming;
@@ -441,15 +559,15 @@ function calculateSimulation(currentNodes: SystemNode[], currentEdges: Edge[]) {
           const perTarget = Math.round(outgoingTraffic / aliveTargets.length);
           if (incoming > 0) {
             logs.push(
-              `⚖️ ${node.data.name} routed ${incoming} req/s → ${aliveTargets.length} node(s) (${perTarget} each).`
+              `⚖️ ${node.data.name} distributed ${incoming} req/s → ${aliveTargets.length} node(s) (${perTarget} each).`
             );
           }
           aliveTargets.forEach((tid) => {
             loadMap.set(tid, (loadMap.get(tid) ?? 0) + perTarget);
           });
         } else if (incoming > 0) {
-          logs.push(`🚨 ${node.data.name} has NO alive servers!`);
-          fixes.push("Revive a server or connect a new Backend Server.");
+          logs.push(`🚨 ${node.data.name} has NO healthy upstream targets!`);
+          fixes.push("Revive an instance or attach a new Backend Server.");
         }
       } else {
         targets.forEach((tid) => {
@@ -467,6 +585,7 @@ function calculateSimulation(currentNodes: SystemNode[], currentEdges: Edge[]) {
 
   const updatedNodes: SystemNode[] = currentNodes.map((n) => {
     const load = loadMap.get(n.id) ?? 0;
+    let blocked = 0;
     let status: HealthStatus = "idle";
 
     if (n.data.killed) {
@@ -475,6 +594,16 @@ function calculateSimulation(currentNodes: SystemNode[], currentEdges: Edge[]) {
       status = "healthy";
     } else if (load === 0) {
       status = "idle";
+    } else if (n.data.kind === "firewall") {
+      blocked = Math.max(0, load - n.data.limit);
+      status = blocked > 0 ? "blocking" : "healthy";
+      if (blocked > 0) {
+        logs.push(
+          `🛡️ ${n.data.name} MITIGATED ${blocked} excess req/s (forwarded ${n.data.limit} req/s).`
+        );
+      } else {
+        logs.push(`🛡️ ${n.data.name} passed ${load} valid req/s.`);
+      }
     } else if (n.data.kind === "balancer") {
       const aliveTargets = (outgoing.get(n.id) ?? []).filter(
         (tid) => !nodeMap.get(tid)?.data.killed
@@ -483,7 +612,7 @@ function calculateSimulation(currentNodes: SystemNode[], currentEdges: Edge[]) {
     } else if (n.data.kind === "cache") {
       status = "healthy";
       logs.push(
-        `⚡ ${n.data.name} absorbed ${n.data.limit}% load (forwarded ${Math.round(
+        `⚡ ${n.data.name} hit ${n.data.limit}% (forwarded ${Math.round(
           load * (1 - n.data.limit / 100)
         )} req/s).`
       );
@@ -491,15 +620,15 @@ function calculateSimulation(currentNodes: SystemNode[], currentEdges: Edge[]) {
       if (load > n.data.limit) {
         status = "crashed";
         logs.push(
-          `🔥 CRASH: ${n.data.name} hit ${load} req/s (Max: ${n.data.limit}).`
+          `🔥 OUTAGE: ${n.data.name} overloaded at ${load} req/s (Cap: ${n.data.limit}).`
         );
         if (n.data.kind === "server") {
           fixes.push(
-            `${n.data.name}: Add +1 Server or scale capacity to ${load}+ req/s.`
+            `${n.data.name}: Place an Edge WAF in front, add +1 Server, or scale to ${load}+ req/s.`
           );
         } else {
           fixes.push(
-            `${n.data.name}: Add Redis Cache in front or boost DB limit to ${load}+ req/s.`
+            `${n.data.name}: Add Redis Cache in front or scale DB capacity to ${load}+ req/s.`
           );
         }
       } else if (load >= n.data.limit * 0.8) {
@@ -510,11 +639,11 @@ function calculateSimulation(currentNodes: SystemNode[], currentEdges: Edge[]) {
       }
     }
 
-    return { ...n, data: { ...n.data, load, status } };
+    return { ...n, data: { ...n.data, load, blocked, status } };
   });
 
   if (fixes.length === 0 && logs.length > 0) {
-    logs.push("✅ All active nodes operating within safe latency thresholds.");
+    logs.push("✅ All services operating within SLA latency thresholds.");
   }
 
   const updatedMap = new Map(updatedNodes.map((n) => [n.id, n]));
@@ -534,6 +663,8 @@ function calculateSimulation(currentNodes: SystemNode[], currentEdges: Edge[]) {
     const stroke =
       targetStatus === "crashed"
         ? "#ef4444"
+        : targetStatus === "blocking"
+        ? "#06b6d4"
         : targetStatus === "warning"
         ? "#f59e0b"
         : targetStatus === "healthy"
@@ -627,18 +758,18 @@ function ModernStudioApp() {
   );
   const [edges, setEdges, onEdgesChange] = useEdgesState(INITIAL_SIM.updatedEdges);
   const [isRunning, setIsRunning] = useState(true);
-  const [activePreset, setActivePreset] = useState<"crash" | "scaled" | "spike" | null>(
-    "scaled"
-  );
+  const [activePreset, setActivePreset] = useState<
+    "crash" | "scaled" | "spike" | "ddos" | null
+  >("scaled");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<PanelTab>("advisor");
+  const [panelOpen, setPanelOpen] = useState(true);
   const [incidentLogs, setIncidentLogs] = useState<string[]>(INITIAL_SIM.logs);
   const [autoFixes, setAutoFixes] = useState<string[]>(INITIAL_SIM.fixes);
   const [latencyHistory, setLatencyHistory] = useState<number[]>([
     34, 38, 36, 44, 48, INITIAL_SIM.latencyMs,
   ]);
 
-  // AI Architect States
   const [aiPrompt, setAiPrompt] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -657,6 +788,10 @@ function ModernStudioApp() {
       .filter((n) => n.data.kind === "users" && !n.data.killed)
       .reduce((sum, n) => sum + n.data.limit, 0);
 
+    const totalBlocked = nodes
+      .filter((n) => n.data.kind === "firewall" && !n.data.killed)
+      .reduce((sum, n) => sum + (n.data.blocked ?? 0), 0);
+
     const crashedNodes = nodes.filter((n) => n.data.status === "crashed");
     const warningNodes = nodes.filter((n) => n.data.status === "warning");
     const killedNodes = nodes.filter((n) => n.data.killed);
@@ -664,6 +799,7 @@ function ModernStudioApp() {
     if (!isRunning) {
       return {
         totalTraffic,
+        totalBlocked: 0,
         latency: "--",
         successRate: "--",
         crashedCount: 0,
@@ -705,6 +841,7 @@ function ModernStudioApp() {
 
     return {
       totalTraffic,
+      totalBlocked,
       latency: `${latencyMs} ms`,
       successRate,
       crashedCount: crashedNodes.length,
@@ -731,7 +868,7 @@ function ModernStudioApp() {
     setNodes((nds) =>
       nds.map((n) => ({
         ...n,
-        data: { ...n.data, load: 0, status: n.data.killed ? "killed" : "idle" },
+        data: { ...n.data, load: 0, blocked: 0, status: n.data.killed ? "killed" : "idle" },
       }))
     );
     setEdges((eds) =>
@@ -740,17 +877,17 @@ function ModernStudioApp() {
     setIncidentLogs(["⏹ Simulation paused."]);
   };
 
-  const loadPreset = (key: "crash" | "scaled" | "spike") => {
+  const loadPreset = (key: "crash" | "scaled" | "spike" | "ddos") => {
     const preset = PRESETS[key];
     setActivePreset(key);
     setSelectedNodeId(null);
     setAiError(null);
     runSimulation(preset.nodes, preset.edges, `▶ Loaded "${key.toUpperCase()}" scenario.`);
     if (key === "crash" || key === "spike") setActiveTab("advisor");
-    setTimeout(() => fitView({ padding: 0.42, duration: 450 }), 40);
+    if (key === "ddos") setActiveTab("logs");
+    setTimeout(() => fitView({ padding: 0.48, duration: 450 }), 40);
   };
 
-  // Call Gemini AI Backend Route
   const generateWithAI = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!aiPrompt.trim() || isGenerating) return;
@@ -820,7 +957,7 @@ function ModernStudioApp() {
       runSimulation(aiNodes, aiEdges, `✨ AI: ${data.summary}`);
       setActiveTab("logs");
       setAiPrompt("");
-      setTimeout(() => fitView({ padding: 0.42, duration: 500 }), 50);
+      setTimeout(() => fitView({ padding: 0.45, duration: 500 }), 50);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -832,7 +969,7 @@ function ModernStudioApp() {
     setActivePreset(null);
     const nextNodes = nodes.map((n) =>
       n.data.kind === "users"
-        ? { ...n, data: { ...n.data, limit: Math.min(2000, n.data.limit + 300) } }
+        ? { ...n, data: { ...n.data, limit: Math.min(4000, n.data.limit + 300) } }
         : n
     );
     runSimulation(nextNodes, edges, "🔥 SPIKE: +300 req/s injected!");
@@ -850,7 +987,7 @@ function ModernStudioApp() {
     runSimulation(
       nextNodes,
       edges,
-      `💀 CHAOS MONKEY: Terminated ${victim.data.name}!`
+      `💀 CHAOS EVENT: Terminated ${victim.data.name}!`
     );
   };
 
@@ -859,7 +996,7 @@ function ModernStudioApp() {
       ...n,
       data: { ...n.data, killed: false },
     }));
-    runSimulation(nextNodes, edges, "🔄 All terminated nodes revived.");
+    runSimulation(nextNodes, edges, "🔄 All terminated nodes restored.");
   };
 
   const toggleSelectedKill = () => {
@@ -934,7 +1071,7 @@ function ModernStudioApp() {
 
   return (
     <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#07090F] text-zinc-100">
-      {/* 1. UNIFIED TOP STUDIO NAVBAR */}
+      {/* Top Studio Navbar */}
       <header className="relative z-30 flex h-14 shrink-0 items-center justify-between border-b border-white/10 bg-[#0B0E17]/95 px-5 shadow-[inset_0_-1px_0_rgba(255,255,255,0.06)] backdrop-blur-2xl">
         <div className="flex items-center gap-2.5 whitespace-nowrap">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-400 to-teal-500 text-zinc-950 shadow-md shadow-emerald-500/20">
@@ -943,25 +1080,25 @@ function ModernStudioApp() {
           <span className="text-base font-extrabold tracking-tight text-white">
             Arch<span className="text-emerald-400">Pulse</span>
           </span>
-          <span className="rounded-md border border-emerald-400/25 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
-            AI v2.0
+          <span className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-300">
+            v2.0
           </span>
         </div>
 
         <div className="flex items-center gap-1 whitespace-nowrap rounded-xl border border-white/10 bg-black/40 p-1">
           <button
             onClick={() => loadPreset("crash")}
-            className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
               activePreset === "crash"
                 ? "bg-red-600/20 text-red-400 shadow-sm"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            💥 Monolith Crash
+            💥 Monolith
           </button>
           <button
             onClick={() => loadPreset("scaled")}
-            className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
               activePreset === "scaled"
                 ? "bg-emerald-500/20 text-emerald-300 shadow-sm"
                 : "text-zinc-400 hover:text-zinc-200"
@@ -971,13 +1108,23 @@ function ModernStudioApp() {
           </button>
           <button
             onClick={() => loadPreset("spike")}
-            className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
               activePreset === "spike"
                 ? "bg-amber-500/20 text-amber-300 shadow-sm"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            🔥 IPL Flash Sale
+            🔥 Flash Sale
+          </button>
+          <button
+            onClick={() => loadPreset("ddos")}
+            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+              activePreset === "ddos"
+                ? "bg-cyan-500/20 text-cyan-300 shadow-sm"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            🚨 DDoS Shield
           </button>
         </div>
 
@@ -1032,19 +1179,18 @@ function ModernStudioApp() {
         </div>
       </header>
 
-      {/* 2. MAIN WORKSPACE */}
+      {/* Main Workspace */}
       <div className="relative min-h-0 flex-1">
         <div
           className={`pointer-events-none absolute inset-0 transition-all duration-700 ${bgGlow}`}
         />
 
-        {/* CENTERED HEADLINE + AI ARCHITECT PROMPT BAR */}
+        {/* Centered Headline + AI Bar */}
         <div className="pointer-events-none absolute top-3.5 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center">
           <h1 className="whitespace-nowrap bg-gradient-to-b from-white via-zinc-100 to-zinc-400 bg-clip-text text-xl font-extrabold tracking-tight text-transparent">
             Simulate Traffic Spikes &amp; Server Crashes Live
           </h1>
 
-          {/* Sleek Gemini AI Input Bar */}
           <form
             onSubmit={generateWithAI}
             className="pointer-events-auto mt-2 flex w-[470px] items-center gap-2 rounded-xl border border-white/15 bg-[#0D111A]/95 p-1.5 shadow-[0_12px_35px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-2xl"
@@ -1080,7 +1226,7 @@ function ModernStudioApp() {
           )}
         </div>
 
-        {/* FULL-SCREEN CAD BLUEPRINT CANVAS */}
+        {/* Canvas */}
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -1094,11 +1240,12 @@ function ModernStudioApp() {
           onNodeClick={(_, node) => {
             setSelectedNodeId(node.id);
             setActiveTab("settings");
+            setPanelOpen(true);
           }}
           onPaneClick={() => setSelectedNodeId(null)}
           style={{ background: "transparent" }}
           fitView
-          fitViewOptions={{ padding: 0.42 }}
+          fitViewOptions={{ padding: 0.48 }}
         >
           <Background
             id="minor-grid"
@@ -1115,7 +1262,7 @@ function ModernStudioApp() {
           <Controls className="!bottom-14 !left-4 !rounded-xl !border !border-white/10 !bg-[#0D111A]/90 !backdrop-blur-xl [&>button]:!border-white/10 [&>button]:!bg-transparent [&>button]:!text-zinc-300 hover:[&>button]:!bg-white/10" />
         </ReactFlow>
 
-        {/* FLOATING LEFT TELEMETRY + AREA CHART */}
+        {/* Left Telemetry Card */}
         <div className="pointer-events-none absolute top-5 left-4 z-20 w-64 rounded-2xl border border-white/10 bg-[#0D111A]/90 p-4 shadow-[0_20px_50px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-2xl">
           <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
             <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-zinc-400">
@@ -1147,14 +1294,21 @@ function ModernStudioApp() {
             </div>
             <div>
               <p className="flex items-center gap-1 font-mono text-[10px] text-zinc-500">
-                <ShieldCheck className="h-3 w-3" /> SUCCESS
+                <ShieldCheck className="h-3 w-3" />
+                {telemetry.totalBlocked > 0 ? "MITIGATED" : "SUCCESS"}
               </p>
               <p
                 className={`whitespace-nowrap font-mono text-sm font-bold ${
-                  telemetry.crashedCount > 0 ? "text-red-500" : "text-emerald-400"
+                  telemetry.crashedCount > 0
+                    ? "text-red-500"
+                    : telemetry.totalBlocked > 0
+                    ? "text-cyan-400"
+                    : "text-emerald-400"
                 }`}
               >
-                {telemetry.successRate}
+                {telemetry.totalBlocked > 0
+                  ? `${telemetry.totalBlocked} req/s`
+                  : telemetry.successRate}
               </p>
             </div>
           </div>
@@ -1179,160 +1333,200 @@ function ModernStudioApp() {
           </div>
         </div>
 
-        {/* FLOATING RIGHT TABBED PANEL */}
-        <div className="pointer-events-auto absolute top-5 right-4 z-20 w-80 overflow-hidden rounded-2xl border border-white/10 bg-[#0D111A]/90 shadow-[0_20px_50px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-2xl">
-          <div className="grid grid-cols-3 border-b border-white/10 bg-black/30 p-1">
+        {/* Right Collapsible Panel */}
+        <div className="pointer-events-auto absolute top-5 right-4 z-20 w-76 overflow-hidden rounded-2xl border border-white/10 bg-[#0D111A]/90 shadow-[0_20px_50px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-2xl">
+          <div className="flex items-center justify-between border-b border-white/10 bg-black/30 p-1">
+            <div className="grid flex-1 grid-cols-3 gap-0.5">
+              <button
+                onClick={() => {
+                  setActiveTab("advisor");
+                  setPanelOpen(true);
+                }}
+                className={`flex items-center justify-center gap-1 rounded-lg py-1.5 font-mono text-[11px] font-semibold transition ${
+                  activeTab === "advisor" && panelOpen
+                    ? "bg-white/10 text-white"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <Lightbulb className="h-3.5 w-3.5 text-amber-400" />
+                Advisor
+              </button>
+              <button
+                onClick={() => {
+                  setActiveTab("logs");
+                  setPanelOpen(true);
+                }}
+                className={`flex items-center justify-center gap-1 rounded-lg py-1.5 font-mono text-[11px] font-semibold transition ${
+                  activeTab === "logs" && panelOpen
+                    ? "bg-white/10 text-white"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <Terminal className="h-3.5 w-3.5 text-emerald-400" />
+                Logs
+              </button>
+              <button
+                onClick={() => {
+                  setActiveTab("settings");
+                  setPanelOpen(true);
+                }}
+                className={`flex items-center justify-center gap-1 rounded-lg py-1.5 font-mono text-[11px] font-semibold transition ${
+                  activeTab === "settings" && panelOpen
+                    ? "bg-white/10 text-white"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <Sliders className="h-3.5 w-3.5 text-sky-400" />
+                Edit
+              </button>
+            </div>
             <button
-              onClick={() => setActiveTab("advisor")}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-mono text-[11px] font-semibold transition ${
-                activeTab === "advisor"
-                  ? "bg-white/10 text-white"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
+              onClick={() => setPanelOpen((o) => !o)}
+              className="ml-1 rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white"
+              title={panelOpen ? "Collapse panel" : "Expand panel"}
             >
-              <Lightbulb className="h-3.5 w-3.5 text-amber-400" />
-              Advisor
-            </button>
-            <button
-              onClick={() => setActiveTab("logs")}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-mono text-[11px] font-semibold transition ${
-                activeTab === "logs"
-                  ? "bg-white/10 text-white"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <Terminal className="h-3.5 w-3.5 text-emerald-400" />
-              Logs
-            </button>
-            <button
-              onClick={() => setActiveTab("settings")}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-mono text-[11px] font-semibold transition ${
-                activeTab === "settings"
-                  ? "bg-white/10 text-white"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <Sliders className="h-3.5 w-3.5 text-sky-400" />
-              Inspector
+              {panelOpen ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
             </button>
           </div>
 
-          <div className="max-h-72 overflow-y-auto p-4">
-            {activeTab === "advisor" && (
-              <div>
-                {autoFixes.length === 0 ? (
-                  <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs leading-relaxed text-emerald-200">
-                    ✅ Architecture is healthy! Try <strong>Ask AI</strong> above
-                    or click <strong>Kill Server</strong> to test failover.
-                  </div>
-                ) : (
-                  <ul className="space-y-2">
-                    {autoFixes.map((fix, i) => (
-                      <li
-                        key={i}
-                        className="rounded-xl border border-red-500/30 bg-red-600/10 p-2.5 text-xs text-red-200"
-                      >
-                        {fix}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
+          {panelOpen && (
+            <div className="max-h-64 overflow-y-auto p-3.5">
+              {activeTab === "advisor" && (
+                <div>
+                  {autoFixes.length === 0 ? (
+                    <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs leading-relaxed text-emerald-200">
+                      ✅ All systems nominal! Test <strong>🚨 DDoS Shield</strong>{" "}
+                      or click <strong>Kill Server</strong> to verify failover.
+                    </div>
+                  ) : (
+                    <ul className="space-y-2">
+                      {autoFixes.map((fix, i) => (
+                        <li
+                          key={i}
+                          className="rounded-xl border border-red-500/30 bg-red-600/10 p-2.5 text-xs text-red-200"
+                        >
+                          {fix}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
 
-            {activeTab === "logs" && (
-              <div className="space-y-1.5 rounded-xl border border-white/10 bg-black/50 p-3 font-mono text-[11px] leading-relaxed">
-                {incidentLogs.map((log, idx) => (
-                  <p key={idx} className="text-zinc-300">
-                    <span className="text-zinc-600">&gt; </span>
-                    {log}
-                  </p>
-                ))}
-              </div>
-            )}
-
-            {activeTab === "settings" && (
-              <div>
-                {!selectedNode ? (
-                  <p className="text-xs leading-relaxed text-zinc-400">
-                    Click any box on the canvas (Users, Server, Cache, or Database) to
-                    tune its capacity or simulate failure.
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    <p className="font-mono text-xs font-bold text-white">
-                      {selectedNode.data.name}
+              {activeTab === "logs" && (
+                <div className="space-y-1.5 rounded-xl border border-white/10 bg-black/50 p-3 font-mono text-[11px] leading-relaxed">
+                  {incidentLogs.map((log, idx) => (
+                    <p key={idx} className="text-zinc-300">
+                      <span className="text-zinc-600">&gt; </span>
+                      {log}
                     </p>
+                  ))}
+                </div>
+              )}
 
-                    {selectedNode.data.kind !== "balancer" && (
-                      <div>
-                        <label className="block font-mono text-[11px] text-zinc-400">
-                          {selectedNode.data.kind === "users"
-                            ? "INCOMING TRAFFIC"
-                            : selectedNode.data.kind === "cache"
-                            ? "CACHE HIT RATE"
-                            : "MAX CAPACITY"}
-                        </label>
-                        <div className="mt-1 font-mono text-2xl font-bold text-emerald-400 tabular-nums">
-                          {selectedNode.data.limit}
-                          <span className="ml-1 text-xs text-zinc-400">
-                            {selectedNode.data.kind === "cache" ? "%" : "req/s"}
-                          </span>
+              {activeTab === "settings" && (
+                <div>
+                  {!selectedNode ? (
+                    <p className="text-xs leading-relaxed text-zinc-400">
+                      Click any node on the canvas (Edge WAF, Server, Cache, or Database) to
+                      tune its limit or simulate an outage.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      <p className="font-mono text-xs font-bold text-white">
+                        {selectedNode.data.name}
+                      </p>
+
+                      {selectedNode.data.kind !== "balancer" && (
+                        <div>
+                          <label className="block font-mono text-[11px] text-zinc-400">
+                            {selectedNode.data.kind === "users"
+                              ? "INCOMING TRAFFIC"
+                              : selectedNode.data.kind === "firewall"
+                              ? "WAF RATE LIMIT"
+                              : selectedNode.data.kind === "cache"
+                              ? "CACHE HIT RATE"
+                              : "MAX CAPACITY"}
+                          </label>
+                          <div className="mt-1 font-mono text-2xl font-bold text-emerald-400 tabular-nums">
+                            {selectedNode.data.limit}
+                            <span className="ml-1 text-xs text-zinc-400">
+                              {selectedNode.data.kind === "cache" ? "%" : "req/s"}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={selectedNode.data.kind === "cache" ? 0 : 20}
+                            max={
+                              selectedNode.data.kind === "cache"
+                                ? 95
+                                : selectedNode.data.kind === "users"
+                                ? 4000
+                                : 2000
+                            }
+                            step={selectedNode.data.kind === "cache" ? 5 : 20}
+                            value={selectedNode.data.limit}
+                            onChange={(e) =>
+                              updateSelectedLimit(Number(e.target.value))
+                            }
+                            className="mt-2 w-full accent-emerald-400"
+                          />
                         </div>
-                        <input
-                          type="range"
-                          min={selectedNode.data.kind === "cache" ? 0 : 20}
-                          max={selectedNode.data.kind === "cache" ? 95 : 2000}
-                          step={selectedNode.data.kind === "cache" ? 5 : 20}
-                          value={selectedNode.data.limit}
-                          onChange={(e) =>
-                            updateSelectedLimit(Number(e.target.value))
-                          }
-                          className="mt-2 w-full accent-emerald-400"
-                        />
-                      </div>
-                    )}
+                      )}
 
-                    {selectedNode.data.kind !== "users" && (
-                      <button
-                        onClick={toggleSelectedKill}
-                        className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 font-mono text-xs font-bold transition ${
-                          selectedNode.data.killed
-                            ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
-                            : "border-red-500/40 bg-red-600/20 text-red-400 hover:bg-red-600/30"
-                        }`}
-                      >
-                        {selectedNode.data.killed ? (
-                          <>
-                            <RotateCcw className="h-3.5 w-3.5" /> Revive Node
-                          </>
-                        ) : (
-                          <>
-                            <Skull className="h-3.5 w-3.5" /> Kill This Node
-                          </>
-                        )}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+                      {selectedNode.data.kind !== "users" && (
+                        <button
+                          onClick={toggleSelectedKill}
+                          className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 font-mono text-xs font-bold transition ${
+                            selectedNode.data.killed
+                              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                              : "border-red-500/40 bg-red-600/20 text-red-400 hover:bg-red-600/30"
+                          }`}
+                        >
+                          {selectedNode.data.killed ? (
+                            <>
+                              <RotateCcw className="h-3.5 w-3.5" /> Restore Node
+                            </>
+                          ) : (
+                            <>
+                              <Skull className="h-3.5 w-3.5" /> Terminate Node
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* FLOATING BOTTOM COMPONENT DOCK */}
-        <div className="pointer-events-auto absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-2xl border border-white/15 bg-[#0D111A]/90 px-3 py-2 shadow-[0_20px_50px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-2xl">
+        {/* Bottom Dock */}
+        <div className="pointer-events-auto absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/15 bg-[#0D111A]/90 px-3 py-2 shadow-[0_20px_50px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-2xl">
           <button
             onClick={() => addComponent("users")}
-            className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-sky-400/50 hover:bg-sky-500/15"
+            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-sky-400/50 hover:bg-sky-500/15"
           >
             <Users className="h-4 w-4 text-sky-400" />
             Traffic
           </button>
 
           <button
+            onClick={() => addComponent("firewall")}
+            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-cyan-400/50 hover:bg-cyan-500/15"
+          >
+            <Shield className="h-4 w-4 text-cyan-300" />
+            Edge WAF
+          </button>
+
+          <button
             onClick={() => addComponent("balancer")}
-            className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-amber-400/50 hover:bg-amber-500/15"
+            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-amber-400/50 hover:bg-amber-500/15"
           >
             <Scale className="h-4 w-4 text-amber-400" />
             Balancer
@@ -1340,7 +1534,7 @@ function ModernStudioApp() {
 
           <button
             onClick={() => addComponent("server")}
-            className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-emerald-400/50 hover:bg-emerald-500/15"
+            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-emerald-400/50 hover:bg-emerald-500/15"
           >
             <Server className="h-4 w-4 text-emerald-400" />
             Server
@@ -1348,7 +1542,7 @@ function ModernStudioApp() {
 
           <button
             onClick={() => addComponent("cache")}
-            className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-orange-400/50 hover:bg-orange-500/15"
+            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-orange-400/50 hover:bg-orange-500/15"
           >
             <Zap className="h-4 w-4 text-orange-400" />
             Cache
@@ -1356,7 +1550,7 @@ function ModernStudioApp() {
 
           <button
             onClick={() => addComponent("database")}
-            className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-indigo-400/50 hover:bg-indigo-500/15"
+            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-indigo-400/50 hover:bg-indigo-500/15"
           >
             <Database className="h-4 w-4 text-indigo-400" />
             Database
@@ -1366,7 +1560,7 @@ function ModernStudioApp() {
 
           <button
             onClick={clearBoard}
-            className="flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-600/15 px-3 py-2 text-xs font-semibold text-red-400 transition-all duration-200 hover:-translate-y-1 hover:bg-red-600/25"
+            className="flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-600/15 px-2.5 py-2 text-xs font-semibold text-red-400 transition-all duration-200 hover:-translate-y-1 hover:bg-red-600/25"
           >
             <Trash2 className="h-4 w-4" />
             Clear
