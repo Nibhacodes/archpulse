@@ -7,87 +7,138 @@ import {
   type NodeProps,
   type NodeTypes,
 } from "@xyflow/react";
-import {
-  Users,
-  Shield,
-  Scale,
-  Server,
-  Zap,
-  Database,
-  Skull,
-} from "lucide-react";
+import { PowerOff } from "lucide-react";
 import type {
   ComponentKind,
   HealthStatus,
   SystemNode,
 } from "../types/arch";
 
+const SERVICE_TAGS: Record<ComponentKind, string> = {
+  users: "INGRESS",
+  firewall: "CLOUD WAF",
+  balancer: "L7 ALB",
+  server: "COMPUTE",
+  cache: "REDIS",
+  database: "POSTGRES",
+};
+
+function ServiceBadgeIcon({ kind }: { kind: ComponentKind }) {
+  switch (kind) {
+    case "users":
+      return (
+        <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none">
+          <circle cx="12" cy="12" r="9" fill="#0284c7" fillOpacity="0.25" stroke="#38bdf8" strokeWidth="1.7" />
+          <ellipse cx="12" cy="12" rx="4" ry="9" stroke="#38bdf8" strokeWidth="1.4" />
+          <path d="M3.5 12H20.5" stroke="#38bdf8" strokeWidth="1.4" />
+        </svg>
+      );
+    case "firewall":
+      return (
+        <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none">
+          <path
+            d="M12 2.5L19.5 5.5V11.5C19.5 16.5 16.2 20.4 12 21.8C7.8 20.4 4.5 16.5 4.5 11.5V5.5L12 2.5Z"
+            fill="#06b6d4"
+            fillOpacity="0.25"
+            stroke="#22d3ee"
+            strokeWidth="1.7"
+          />
+          <path d="M9 12L11 14L15.5 9.5" stroke="#ecfeff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case "balancer":
+      return (
+        <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none">
+          <rect x="3" y="9" width="5" height="6" rx="1.5" fill="#f59e0b" fillOpacity="0.3" stroke="#fbbf24" strokeWidth="1.6" />
+          <rect x="16" y="4" width="5" height="5" rx="1.5" fill="#f59e0b" fillOpacity="0.3" stroke="#fbbf24" strokeWidth="1.6" />
+          <rect x="16" y="15" width="5" height="5" rx="1.5" fill="#f59e0b" fillOpacity="0.3" stroke="#fbbf24" strokeWidth="1.6" />
+          <path d="M8 12H12M12 12L16 6.5M12 12L16 17.5" stroke="#fde68a" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+      );
+    case "server":
+      return (
+        <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none">
+          <rect x="3.5" y="4" width="17" height="6.5" rx="1.8" fill="#10b981" fillOpacity="0.25" stroke="#34d399" strokeWidth="1.6" />
+          <rect x="3.5" y="13.5" width="17" height="6.5" rx="1.8" fill="#10b981" fillOpacity="0.25" stroke="#34d399" strokeWidth="1.6" />
+          <circle cx="7" cy="7.2" r="1" fill="#6ee7b7" />
+          <circle cx="7" cy="16.7" r="1" fill="#6ee7b7" />
+          <path d="M12 7.2H17M12 16.7H17" stroke="#6ee7b7" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      );
+    case "cache":
+      return (
+        <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none">
+          <path
+            d="M12 3L20.5 7.5L12 12L3.5 7.5L12 3Z"
+            fill="#f97316"
+            fillOpacity="0.35"
+            stroke="#fb923c"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
+          <path d="M3.5 12L12 16.5L20.5 12" stroke="#fb923c" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M3.5 16.5L12 21L20.5 16.5" stroke="#fdba74" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case "database":
+      return (
+        <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none">
+          <ellipse cx="12" cy="6" rx="7.5" ry="3" fill="#6366f1" fillOpacity="0.35" stroke="#818cf8" strokeWidth="1.6" />
+          <path d="M4.5 6V18C4.5 19.65 7.86 21 12 21C16.14 21 19.5 19.65 19.5 18V6" fill="#6366f1" fillOpacity="0.15" stroke="#818cf8" strokeWidth="1.6" />
+          <path d="M4.5 12C4.5 13.65 7.86 15 12 15C16.14 15 19.5 13.65 19.5 12" stroke="#a5b4fc" strokeWidth="1.5" />
+        </svg>
+      );
+  }
+}
+
 export function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
   const cardTheme: Record<HealthStatus, string> = {
-    idle: "border-white/15 bg-[#10131C]/90 hover:border-white/30",
+    idle: "border-zinc-800 border-l-zinc-600 bg-[#111520] hover:border-zinc-600",
     healthy:
-      "border-emerald-500/75 bg-[#0B1714]/90 shadow-[0_0_30px_rgba(16,185,129,0.18),inset_0_1px_0_rgba(255,255,255,0.1)]",
+      "border-zinc-800 border-l-emerald-400 bg-[#10181B] shadow-[0_8px_24px_rgba(0,0,0,0.45)]",
     warning:
-      "border-amber-500/85 bg-[#191409]/90 shadow-[0_0_30px_rgba(245,158,11,0.22),inset_0_1px_0_rgba(255,255,255,0.1)]",
+      "border-amber-500/40 border-l-amber-400 bg-[#17150F] shadow-[0_8px_24px_rgba(0,0,0,0.45)]",
     blocking:
-      "border-cyan-400/90 bg-[#081820]/95 shadow-[0_0_30px_rgba(6,182,212,0.28),inset_0_1px_0_rgba(255,255,255,0.1)]",
+      "border-cyan-500/40 border-l-cyan-400 bg-[#0D171E] shadow-[0_8px_24px_rgba(0,0,0,0.45)]",
     crashed:
-      "border-red-500 bg-[#220808]/95 shadow-[0_0_36px_rgba(239,68,68,0.45),inset_0_1px_0_rgba(255,255,255,0.1)] animate-pulse",
+      "border-red-500/60 border-l-red-500 bg-[#1C0E11] shadow-[0_0_24px_rgba(239,68,68,0.28)]",
     killed:
-      "border-dashed border-zinc-700 bg-zinc-950/90 opacity-55 grayscale",
+      "border-dashed border-zinc-800 border-l-zinc-700 bg-zinc-950 opacity-55 grayscale",
   };
 
   const dotColor: Record<HealthStatus, string> = {
     idle: "bg-zinc-500",
-    healthy: "bg-emerald-400 shadow-[0_0_8px_#34d399]",
-    warning: "bg-amber-400 shadow-[0_0_8px_#fbbf24]",
-    blocking: "bg-cyan-400 shadow-[0_0_8px_#22d3ee]",
-    crashed: "bg-red-500 shadow-[0_0_10px_#ef4444]",
+    healthy: "bg-emerald-400",
+    warning: "bg-amber-400",
+    blocking: "bg-cyan-400",
+    crashed: "bg-red-500 animate-ping",
     killed: "bg-red-600",
   };
 
   const badgeStyle: Record<HealthStatus, string> = {
-    idle: "bg-white/5 text-zinc-400 border-white/10",
-    healthy: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-    warning: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-    blocking: "bg-cyan-500/20 text-cyan-300 border-cyan-400/40",
-    crashed: "bg-red-600 text-white border-red-400",
-    killed: "bg-zinc-900 text-red-500 border-red-600/40",
+    idle: "bg-zinc-800 text-zinc-400 border-zinc-700",
+    healthy: "bg-emerald-500/10 text-emerald-400 border-emerald-500/30",
+    warning: "bg-amber-500/10 text-amber-300 border-amber-500/30",
+    blocking: "bg-cyan-500/10 text-cyan-300 border-cyan-500/30",
+    crashed: "bg-red-600 text-white border-red-500",
+    killed: "bg-zinc-900 text-red-400 border-red-500/30",
   };
 
-  const iconStyle: Record<ComponentKind, { wrap: string; icon: React.ReactNode }> = {
-    users: {
-      wrap: "bg-sky-500/15 border-sky-400/30",
-      icon: <Users className="h-4 w-4 text-sky-400" />,
-    },
-    firewall: {
-      wrap: "bg-cyan-500/15 border-cyan-400/30",
-      icon: <Shield className="h-4 w-4 text-cyan-300" />,
-    },
-    balancer: {
-      wrap: "bg-amber-500/15 border-amber-400/30",
-      icon: <Scale className="h-4 w-4 text-amber-400" />,
-    },
-    server: {
-      wrap: "bg-emerald-500/15 border-emerald-400/30",
-      icon: <Server className="h-4 w-4 text-emerald-400" />,
-    },
-    cache: {
-      wrap: "bg-orange-500/15 border-orange-400/30",
-      icon: <Zap className="h-4 w-4 text-orange-400" />,
-    },
-    database: {
-      wrap: "bg-indigo-500/15 border-indigo-400/30",
-      icon: <Database className="h-4 w-4 text-indigo-400" />,
-    },
+  const iconBg: Record<ComponentKind, string> = {
+    users: "bg-sky-500/10 border-sky-400/25",
+    firewall: "bg-cyan-500/10 border-cyan-400/25",
+    balancer: "bg-amber-500/10 border-amber-400/25",
+    server: "bg-emerald-500/10 border-emerald-400/25",
+    cache: "bg-orange-500/10 border-orange-400/25",
+    database: "bg-indigo-500/10 border-indigo-400/25",
   };
 
   const subtitle = data.killed
-    ? "NODE OFFLINE"
+    ? "INSTANCE OFFLINE"
     : data.kind === "users"
-    ? `${data.limit} req/s outgoing`
+    ? `${data.limit} req/s ingress`
     : data.kind === "firewall"
-    ? `Rate Limit: ${data.limit} req/s`
+    ? `Limit: ${data.limit} req/s`
     : data.kind === "balancer"
     ? "L7 Traffic Splitter"
     : data.kind === "cache"
@@ -112,80 +163,83 @@ export function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
 
   return (
     <div
-      className={`min-w-[228px] rounded-2xl border p-3.5 text-zinc-100 backdrop-blur-2xl transition-all ${
+      className={`min-w-[222px] rounded-lg border border-l-[3px] p-3 text-zinc-100 transition-all ${
         cardTheme[data.status]
-      } ${selected ? "ring-2 ring-white/80 ring-offset-2 ring-offset-[#07090F]" : ""}`}
+      } ${selected ? "ring-2 ring-white/75 ring-offset-2 ring-offset-[#07090F]" : ""}`}
     >
       {data.kind !== "users" && (
         <Handle
           type="target"
           position={Position.Left}
-          className="!h-3 !w-3 !border-2 !border-[#07090F] !bg-zinc-200"
+          className="!h-2.5 !w-2.5 !border-2 !border-[#07090F] !bg-zinc-300"
         />
       )}
 
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div
-            className={`flex h-9 w-9 items-center justify-center rounded-xl border ${
-              iconStyle[data.kind].wrap
-            }`}
-          >
-            {data.killed ? (
-              <Skull className="h-4 w-4 text-red-500" />
-            ) : (
-              iconStyle[data.kind].icon
-            )}
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className={`h-1.5 w-1.5 rounded-full ${dotColor[data.status]}`} />
-              <p
-                className={`whitespace-nowrap text-sm font-bold leading-none ${
-                  data.killed ? "line-through text-zinc-500" : "text-white"
-                }`}
-              >
-                {data.name}
-              </p>
-            </div>
-            <p className="mt-1 whitespace-nowrap font-mono text-[11px] text-zinc-400">
-              {subtitle}
-            </p>
-          </div>
-        </div>
-
+      <div className="mb-2 flex items-center justify-between">
+        <span className="font-mono text-[9px] font-bold tracking-widest text-zinc-500">
+          {SERVICE_TAGS[data.kind]}
+        </span>
         {data.status !== "idle" && (
           <span
-            className={`whitespace-nowrap rounded-md border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider ${
+            className={`whitespace-nowrap rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider ${
               badgeStyle[data.status]
             }`}
           >
             {data.status === "crashed"
-              ? "CRASH"
+              ? "CRITICAL"
               : data.status === "killed"
-              ? "DEAD"
+              ? "OFFLINE"
               : data.status === "blocking"
-              ? "ACTIVE"
+              ? "MITIGATING"
               : data.status}
           </span>
         )}
       </div>
 
+      <div className="flex items-center gap-2.5">
+        <div
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border ${
+            iconBg[data.kind]
+          }`}
+        >
+          {data.killed ? (
+            <PowerOff className="h-4 w-4 text-red-500" />
+          ) : (
+            <ServiceBadgeIcon kind={data.kind} />
+          )}
+        </div>
+        <div>
+          <div className="flex items-center gap-1.5">
+            <span className={`h-1.5 w-1.5 rounded-full ${dotColor[data.status]}`} />
+            <p
+              className={`whitespace-nowrap text-[13px] font-semibold leading-none ${
+                data.killed ? "line-through text-zinc-500" : "text-zinc-100"
+              }`}
+            >
+              {data.name}
+            </p>
+          </div>
+          <p className="mt-1 whitespace-nowrap font-mono text-[11px] text-zinc-400">
+            {subtitle}
+          </p>
+        </div>
+      </div>
+
       {data.status !== "idle" && data.kind !== "users" && !data.killed && (
-        <div className="mt-3 border-t border-white/10 pt-2.5">
+        <div className="mt-2.5 border-t border-white/10 pt-2">
           {data.kind === "firewall" ? (
             <div className="space-y-1 font-mono text-[11px] tabular-nums">
               <div className="flex items-center justify-between">
                 <span className="text-zinc-400">ALLOWED</span>
-                <span className="font-bold text-emerald-400">
+                <span className="font-semibold text-emerald-400">
                   {Math.min(data.load, data.limit)} req/s
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-zinc-400">DROPPED</span>
                 <span
-                  className={`font-bold ${
-                    (data.blocked ?? 0) > 0 ? "text-amber-400" : "text-zinc-500"
+                  className={`font-semibold ${
+                    (data.blocked ?? 0) > 0 ? "text-cyan-300" : "text-zinc-500"
                   }`}
                 >
                   {data.blocked ?? 0} req/s
@@ -196,11 +250,11 @@ export function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
             <>
               <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
                 <span className="text-zinc-400">
-                  LOAD {hasBar ? `(${pct}%)` : ""}
+                  {hasBar ? `UTIL ${pct}%` : "THROUGHPUT"}
                 </span>
                 <span
-                  className={`whitespace-nowrap font-bold ${
-                    data.status === "crashed" ? "text-red-400" : "text-zinc-100"
+                  className={`whitespace-nowrap font-semibold ${
+                    data.status === "crashed" ? "text-red-400" : "text-zinc-200"
                   }`}
                 >
                   {data.load} req/s
@@ -208,7 +262,7 @@ export function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
               </div>
 
               {hasBar && (
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${barColor}`}
                     style={{ width: `${Math.min(100, pct)}%` }}
@@ -223,7 +277,7 @@ export function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
       <Handle
         type="source"
         position={Position.Right}
-        className="!h-3 !w-3 !border-2 !border-[#07090F] !bg-zinc-200"
+        className="!h-2.5 !w-2.5 !border-2 !border-[#07090F] !bg-zinc-300"
       />
     </div>
   );

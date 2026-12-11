@@ -1,7 +1,11 @@
 import type { Edge } from "@xyflow/react";
 import type { HealthStatus, SystemNode } from "../types/arch";
 
-export function calculateSimulation(currentNodes: SystemNode[], currentEdges: Edge[]) {
+export function calculateSimulation(
+  currentNodes: SystemNode[],
+  currentEdges: Edge[],
+  timestamp = "READY"
+) {
   const nodeMap = new Map(currentNodes.map((n) => [n.id, n]));
   const outgoing = new Map<string, string[]>();
   const indegree = new Map<string, number>();
@@ -47,7 +51,7 @@ export function calculateSimulation(currentNodes: SystemNode[], currentEdges: Ed
       : incoming;
 
     if (node.data.killed) {
-      logs.push(`💀 ${node.data.name} TERMINATED — 0 req/s forwarded.`);
+      logs.push(`${timestamp} [DOWN] ${node.data.name} unreachable (0 req/s).`);
     }
 
     if (targets.length > 0) {
@@ -57,15 +61,15 @@ export function calculateSimulation(currentNodes: SystemNode[], currentEdges: Ed
           const perTarget = Math.round(outgoingTraffic / aliveTargets.length);
           if (incoming > 0) {
             logs.push(
-              `⚖️ ${node.data.name} distributed ${incoming} req/s → ${aliveTargets.length} node(s) (${perTarget} each).`
+              `${timestamp} [ROUTE] ${node.data.name} balanced ${incoming} req/s -> ${aliveTargets.length} targets (${perTarget}/ea).`
             );
           }
           aliveTargets.forEach((tid) => {
             loadMap.set(tid, (loadMap.get(tid) ?? 0) + perTarget);
           });
         } else if (incoming > 0) {
-          logs.push(`🚨 ${node.data.name} has NO healthy upstream targets!`);
-          fixes.push("Revive an instance or attach a new Backend Server.");
+          logs.push(`${timestamp} [CRIT] ${node.data.name}: 503 No healthy upstream.`);
+          fixes.push("Restore an instance or attach a healthy Compute Node.");
         }
       } else {
         targets.forEach((tid) => {
@@ -97,10 +101,10 @@ export function calculateSimulation(currentNodes: SystemNode[], currentEdges: Ed
       status = blocked > 0 ? "blocking" : "healthy";
       if (blocked > 0) {
         logs.push(
-          `🛡️ ${n.data.name} MITIGATED ${blocked} excess req/s (forwarded ${n.data.limit} req/s).`
+          `${timestamp} [SHIELD] ${n.data.name} dropped ${blocked} req/s (limit ${n.data.limit}).`
         );
       } else {
-        logs.push(`🛡️ ${n.data.name} passed ${load} valid req/s.`);
+        logs.push(`${timestamp} [WAF] ${n.data.name} passed ${load} req/s.`);
       }
     } else if (n.data.kind === "balancer") {
       const aliveTargets = (outgoing.get(n.id) ?? []).filter(
@@ -110,28 +114,28 @@ export function calculateSimulation(currentNodes: SystemNode[], currentEdges: Ed
     } else if (n.data.kind === "cache") {
       status = "healthy";
       logs.push(
-        `⚡ ${n.data.name} hit ${n.data.limit}% (forwarded ${Math.round(
+        `${timestamp} [CACHE] ${n.data.name} hit ${n.data.limit}% (${Math.round(
           load * (1 - n.data.limit / 100)
-        )} req/s).`
+        )} req/s miss).`
       );
     } else {
       if (load > n.data.limit) {
         status = "crashed";
         logs.push(
-          `🔥 OUTAGE: ${n.data.name} overloaded at ${load} req/s (Cap: ${n.data.limit}).`
+          `${timestamp} [CRIT] ${n.data.name} saturated at ${load}/${n.data.limit} req/s.`
         );
         if (n.data.kind === "server") {
           fixes.push(
-            `${n.data.name}: Place an Edge WAF in front, add +1 Server, or scale to ${load}+ req/s.`
+            `${n.data.name}: Place Edge WAF upstream, scale replicas, or provision ${load}+ req/s.`
           );
         } else {
           fixes.push(
-            `${n.data.name}: Add Redis Cache in front or scale DB capacity to ${load}+ req/s.`
+            `${n.data.name}: Add Redis read-cache or scale DB IOPS to ${load}+ req/s.`
           );
         }
       } else if (load >= n.data.limit * 0.8) {
         status = "warning";
-        logs.push(`⚠️ HIGH LOAD: ${n.data.name} at ${load}/${n.data.limit} req/s.`);
+        logs.push(`${timestamp} [WARN] ${n.data.name} load at ${load}/${n.data.limit} req/s.`);
       } else {
         status = "healthy";
       }
@@ -141,7 +145,7 @@ export function calculateSimulation(currentNodes: SystemNode[], currentEdges: Ed
   });
 
   if (fixes.length === 0 && logs.length > 0) {
-    logs.push("✅ All services operating within SLA latency thresholds.");
+    logs.push(`${timestamp} [OK] All services operating within SLA targets.`);
   }
 
   const updatedMap = new Map(updatedNodes.map((n) => [n.id, n]));
@@ -153,7 +157,7 @@ export function calculateSimulation(currentNodes: SystemNode[], currentEdges: Ed
       return {
         ...e,
         animated: false,
-        style: { stroke: "#3f3f46", strokeWidth: 2, strokeDasharray: "5 5" },
+        style: { stroke: "#3f3f46", strokeWidth: 1.8, strokeDasharray: "5 5" },
       };
     }
 
@@ -168,7 +172,7 @@ export function calculateSimulation(currentNodes: SystemNode[], currentEdges: Ed
         : targetStatus === "healthy"
         ? "#10b981"
         : "#52525b";
-    return { ...e, animated: true, style: { stroke, strokeWidth: 2.5 } };
+    return { ...e, animated: true, style: { stroke, strokeWidth: 2 } };
   });
 
   let worstRatio = 0;

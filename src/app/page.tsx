@@ -11,9 +11,12 @@ import {
   useEdgesState,
   useReactFlow,
   addEdge,
+  getNodesBounds,
+  getViewportForBounds,
   type Edge,
   type OnConnect,
 } from "@xyflow/react";
+import { toPng } from "html-to-image";
 import "@xyflow/react/style.css";
 import {
   Users,
@@ -24,28 +27,30 @@ import {
   Database,
   Trash2,
   Play,
-  Square,
+  Pause,
   AlertTriangle,
   CheckCircle2,
-  Activity,
   Flame,
   ShieldCheck,
   Gauge,
-  Skull,
+  PowerOff,
   RotateCcw,
   Terminal,
   Lightbulb,
   Sliders,
   Sparkles,
   Loader2,
-  ChevronUp,
-  ChevronDown,
+  Download,
+  Wrench,
+  Maximize2,
+  Plus,
+  Globe,
+  ChevronRight,
 } from "lucide-react";
 
 import {
   VALID_KINDS,
   type ComponentKind,
-  type PanelTab,
   type SystemNode,
 } from "./types/arch";
 import { DEFAULT_LIMITS, PRESETS } from "./data/presets";
@@ -55,18 +60,83 @@ import { nodeTypes } from "./components/SystemNodeCard";
 
 const INITIAL_SIM = calculateSimulation(PRESETS.scaled.nodes, PRESETS.scaled.edges);
 
-function ModernStudioApp() {
+const QUICK_AI_PROMPTS = [
+  { label: "Zomato 900", prompt: "Zomato backend for 900 req/s" },
+  { label: "Netflix WAF", prompt: "DDoS protected Netflix API 1500 req/s" },
+  { label: "UPI Gateway", prompt: "High availability UPI payment backend 2000 req/s" },
+  { label: "Broken API", prompt: "Broken single server app 500 req/s" },
+];
+
+const SIDEBAR_COMPONENTS: {
+  kind: ComponentKind;
+  title: string;
+  desc: string;
+  iconBg: string;
+  hoverBorder: string;
+  icon: React.ReactNode;
+}[] = [
+  {
+    kind: "users",
+    title: "Client Ingress",
+    desc: "Traffic source",
+    iconBg: "bg-sky-500/15 border-sky-400/30",
+    hoverBorder: "hover:border-sky-400/45 hover:bg-sky-500/[0.06]",
+    icon: <Users className="h-3.5 w-3.5 text-sky-400" />,
+  },
+  {
+    kind: "firewall",
+    title: "Edge WAF",
+    desc: "Rate limiter & DDoS",
+    iconBg: "bg-cyan-500/15 border-cyan-400/30",
+    hoverBorder: "hover:border-cyan-400/45 hover:bg-cyan-500/[0.06]",
+    icon: <Shield className="h-3.5 w-3.5 text-cyan-300" />,
+  },
+  {
+    kind: "balancer",
+    title: "Application LB",
+    desc: "L7 load distribution",
+    iconBg: "bg-amber-500/15 border-amber-400/30",
+    hoverBorder: "hover:border-amber-400/45 hover:bg-amber-500/[0.06]",
+    icon: <Scale className="h-3.5 w-3.5 text-amber-400" />,
+  },
+  {
+    kind: "server",
+    title: "Compute Node",
+    desc: "API microservice",
+    iconBg: "bg-emerald-500/15 border-emerald-400/30",
+    hoverBorder: "hover:border-emerald-400/45 hover:bg-emerald-500/[0.06]",
+    icon: <Server className="h-3.5 w-3.5 text-emerald-400" />,
+  },
+  {
+    kind: "cache",
+    title: "Redis Cluster",
+    desc: "In-memory cache",
+    iconBg: "bg-orange-500/15 border-orange-400/30",
+    hoverBorder: "hover:border-orange-400/45 hover:bg-orange-500/[0.06]",
+    icon: <Zap className="h-3.5 w-3.5 text-orange-400" />,
+  },
+  {
+    kind: "database",
+    title: "Primary RDS",
+    desc: "Relational database",
+    iconBg: "bg-indigo-500/15 border-indigo-400/30",
+    hoverBorder: "hover:border-indigo-400/45 hover:bg-indigo-500/[0.06]",
+    icon: <Database className="h-3.5 w-3.5 text-indigo-400" />,
+  },
+];
+
+function EnterpriseDashboard() {
   const [nodes, setNodes, onNodesChange] = useNodesState<SystemNode>(
     INITIAL_SIM.updatedNodes
   );
   const [edges, setEdges, onEdgesChange] = useEdgesState(INITIAL_SIM.updatedEdges);
   const [isRunning, setIsRunning] = useState(true);
+  const [region, setRegion] = useState("ap-south-1");
   const [activePreset, setActivePreset] = useState<
     "crash" | "scaled" | "spike" | "ddos" | null
   >("scaled");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<PanelTab>("advisor");
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [rightMode, setRightMode] = useState<"advisor" | "settings">("advisor");
   const [incidentLogs, setIncidentLogs] = useState<string[]>(INITIAL_SIM.logs);
   const [autoFixes, setAutoFixes] = useState<string[]>(INITIAL_SIM.fixes);
   const [latencyHistory, setLatencyHistory] = useState<number[]>([
@@ -75,9 +145,10 @@ function ModernStudioApp() {
 
   const [aiPrompt, setAiPrompt] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
+  const [justGenerated, setJustGenerated] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
 
-  const { fitView } = useReactFlow();
+  const { fitView, getNodes } = useReactFlow();
 
   const selectedNode = useMemo(
     () => nodes.find((n) => n.id === selectedNodeId) ?? null,
@@ -85,6 +156,52 @@ function ModernStudioApp() {
   );
 
   const anyKilled = useMemo(() => nodes.some((n) => n.data.killed), [nodes]);
+
+  const resilience = useMemo(() => {
+    if (nodes.length === 0) {
+      return {
+        score: 0,
+        grade: "--",
+        color: "text-zinc-400 border-zinc-700 bg-zinc-900",
+      };
+    }
+    let score = 20;
+    const hasWaf = nodes.some((n) => n.data.kind === "firewall" && !n.data.killed);
+    const aliveServers = nodes.filter(
+      (n) => n.data.kind === "server" && !n.data.killed
+    ).length;
+    const hasBalancer = nodes.some(
+      (n) => n.data.kind === "balancer" && !n.data.killed
+    );
+    const hasCache = nodes.some((n) => n.data.kind === "cache" && !n.data.killed);
+    const crashed = nodes.filter((n) => n.data.status === "crashed").length;
+
+    if (hasWaf) score += 20;
+    if (hasBalancer && aliveServers >= 2) score += 25;
+    else if (aliveServers >= 1) score += 10;
+    if (hasCache) score += 20;
+    if (crashed === 0 && isRunning) score += 15;
+    score = Math.min(100, Math.max(10, score - crashed * 25));
+
+    const grade =
+      score >= 90
+        ? "A+"
+        : score >= 80
+        ? "A"
+        : score >= 65
+        ? "B"
+        : score >= 50
+        ? "C"
+        : "F";
+    const color =
+      score >= 80
+        ? "text-emerald-300 border-emerald-500/35 bg-emerald-500/10"
+        : score >= 60
+        ? "text-amber-300 border-amber-500/35 bg-amber-500/10"
+        : "text-red-300 border-red-500/40 bg-red-500/15";
+
+    return { score, grade, color };
+  }, [nodes, isRunning]);
 
   const telemetry = useMemo(() => {
     const totalTraffic = nodes
@@ -154,11 +271,12 @@ function ModernStudioApp() {
 
   const runSimulation = useCallback(
     (nextNodes?: SystemNode[], nextEdges?: Edge[], customNote?: string) => {
+      const ts = new Date().toTimeString().slice(0, 8);
       const { updatedNodes, updatedEdges, logs, fixes, latencyMs } =
-        calculateSimulation(nextNodes ?? nodes, nextEdges ?? edges);
+        calculateSimulation(nextNodes ?? nodes, nextEdges ?? edges, ts);
       setNodes(updatedNodes);
       setEdges(updatedEdges);
-      setIncidentLogs(customNote ? [customNote, ...logs] : logs);
+      setIncidentLogs(customNote ? [`${ts} ${customNote}`, ...logs] : logs);
       setAutoFixes(fixes);
       setLatencyHistory((prev) => [...prev.slice(-11), latencyMs]);
       setIsRunning(true);
@@ -167,6 +285,7 @@ function ModernStudioApp() {
   );
 
   const stopSimulation = () => {
+    const ts = new Date().toTimeString().slice(0, 8);
     setIsRunning(false);
     setNodes((nds) =>
       nds.map((n) => ({
@@ -177,7 +296,7 @@ function ModernStudioApp() {
     setEdges((eds) =>
       eds.map((e) => ({ ...e, animated: false, style: undefined }))
     );
-    setIncidentLogs(["⏹ Simulation paused."]);
+    setIncidentLogs([`${ts} [INFO] Simulation engine paused.`]);
   };
 
   const loadPreset = (key: "crash" | "scaled" | "spike" | "ddos") => {
@@ -185,15 +304,17 @@ function ModernStudioApp() {
     setActivePreset(key);
     setSelectedNodeId(null);
     setAiError(null);
-    runSimulation(preset.nodes, preset.edges, `▶ Loaded "${key.toUpperCase()}" scenario.`);
-    if (key === "crash" || key === "spike") setActiveTab("advisor");
-    if (key === "ddos") setActiveTab("logs");
-    setTimeout(() => fitView({ padding: 0.48, duration: 450 }), 40);
+    runSimulation(
+      preset.nodes,
+      preset.edges,
+      `[LOAD] Switched to "${key.toUpperCase()}" blueprint.`
+    );
+    if (key === "crash" || key === "spike") setRightMode("advisor");
+    setTimeout(() => fitView({ padding: 0.22, duration: 400 }), 40);
   };
 
-  const generateWithAI = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!aiPrompt.trim() || isGenerating) return;
+  const runAIPrompt = async (promptText: string) => {
+    if (!promptText.trim() || isGenerating) return;
 
     setIsGenerating(true);
     setAiError(null);
@@ -204,7 +325,7 @@ function ModernStudioApp() {
       const res = await fetch("/api/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: aiPrompt }),
+        body: JSON.stringify({ prompt: promptText }),
       });
 
       const data = await res.json();
@@ -231,8 +352,8 @@ function ModernStudioApp() {
             id: String(n.id || `ai-${idx}`),
             type: "system",
             position: {
-              x: typeof n.x === "number" ? n.x : 100 + idx * 280,
-              y: typeof n.y === "number" ? n.y : 200,
+              x: typeof n.x === "number" ? n.x : 80 + idx * 250,
+              y: typeof n.y === "number" ? n.y : 180,
             },
             data: {
               kind: safeKind,
@@ -257,14 +378,73 @@ function ModernStudioApp() {
         throw new Error("AI returned empty architecture. Try a clearer prompt.");
       }
 
-      runSimulation(aiNodes, aiEdges, `✨ AI: ${data.summary}`);
-      setActiveTab("logs");
+      runSimulation(aiNodes, aiEdges, `[AI] ${data.summary}`);
       setAiPrompt("");
-      setTimeout(() => fitView({ padding: 0.45, duration: 500 }), 50);
+      setJustGenerated(true);
+      setTimeout(() => setJustGenerated(false), 1200);
+      setTimeout(() => fitView({ padding: 0.22, duration: 450 }), 50);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
       setIsGenerating(false);
+    }
+  };
+
+  const autoScaleFix = () => {
+    const nextNodes = nodes.map((n) => {
+      if (n.data.status === "crashed" && !n.data.killed) {
+        const safeLimit = Math.ceil((n.data.load * 1.4) / 20) * 20;
+        return { ...n, data: { ...n.data, limit: safeLimit } };
+      }
+      return n;
+    });
+    runSimulation(
+      nextNodes,
+      edges,
+      "[AUTOSCALE] Provisioned safe capacity across overloaded nodes."
+    );
+  };
+
+  const exportDiagramPNG = async () => {
+    try {
+      const currentNodes = getNodes();
+      if (currentNodes.length === 0) return;
+
+      const viewportEl = document.querySelector(
+        ".react-flow__viewport"
+      ) as HTMLElement | null;
+      if (!viewportEl) return;
+
+      const imageWidth = 1400;
+      const imageHeight = 800;
+      const nodesBounds = getNodesBounds(currentNodes);
+      const viewport = getViewportForBounds(
+        nodesBounds,
+        imageWidth,
+        imageHeight,
+        0.4,
+        2,
+        0.15
+      );
+
+      const dataUrl = await toPng(viewportEl, {
+        backgroundColor: "#080A0F",
+        width: imageWidth,
+        height: imageHeight,
+        pixelRatio: 2,
+        style: {
+          width: `${imageWidth}px`,
+          height: `${imageHeight}px`,
+          transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
+        },
+      });
+
+      const a = document.createElement("a");
+      a.download = `archpulse-${region}.png`;
+      a.href = dataUrl;
+      a.click();
+    } catch (err) {
+      console.error("PNG export failed:", err);
     }
   };
 
@@ -275,7 +455,7 @@ function ModernStudioApp() {
         ? { ...n, data: { ...n.data, limit: Math.min(4000, n.data.limit + 300) } }
         : n
     );
-    runSimulation(nextNodes, edges, "🔥 SPIKE: +300 req/s injected!");
+    runSimulation(nextNodes, edges, "[SPIKE] Injected +300 req/s burst.");
   };
 
   const killRandomServer = () => {
@@ -290,7 +470,7 @@ function ModernStudioApp() {
     runSimulation(
       nextNodes,
       edges,
-      `💀 CHAOS EVENT: Terminated ${victim.data.name}!`
+      `[FAULT] Terminated ${victim.data.name} to test failover.`
     );
   };
 
@@ -299,7 +479,7 @@ function ModernStudioApp() {
       ...n,
       data: { ...n.data, killed: false },
     }));
-    runSimulation(nextNodes, edges, "🔄 All terminated nodes restored.");
+    runSimulation(nextNodes, edges, "[RESTORE] All offline nodes recovered.");
   };
 
   const toggleSelectedKill = () => {
@@ -330,12 +510,12 @@ function ModernStudioApp() {
       id: `${kind}-${Date.now()}`,
       type: "system",
       position: {
-        x: 380 + (nodes.length % 5) * 45,
-        y: 160 + (nodes.length % 5) * 45,
+        x: 340 + (nodes.length % 5) * 45,
+        y: 140 + (nodes.length % 5) * 45,
       },
       data: {
         kind,
-        name: kind === "users" || kind === "balancer" ? tpl.name : `${tpl.name} ${count}`,
+        name: kind === "users" || kind === "balancer" ? tpl.name : `${tpl.name} 0${count}`,
         limit: tpl.limit,
         load: 0,
         status: "idle",
@@ -356,108 +536,184 @@ function ModernStudioApp() {
   };
 
   const clearBoard = () => {
+    const ts = new Date().toTimeString().slice(0, 8);
     setIsRunning(false);
     setActivePreset(null);
     setSelectedNodeId(null);
     setNodes([]);
     setEdges([]);
-    setIncidentLogs(["Canvas cleared."]);
+    setIncidentLogs([`${ts} [INFO] Topology cleared.`]);
     setAutoFixes([]);
   };
 
-  const bgGlow =
-    telemetry.chartStatus === "crashed"
-      ? "bg-[radial-gradient(ellipse_at_50%_45%,_rgba(220,38,38,0.18),_transparent_62%)]"
-      : telemetry.chartStatus === "healthy"
-      ? "bg-[radial-gradient(ellipse_at_50%_45%,_rgba(16,185,129,0.12),_transparent_62%)]"
-      : "bg-[radial-gradient(ellipse_at_50%_45%,_rgba(255,255,255,0.04),_transparent_60%)]";
+  const bgGlow = isGenerating || justGenerated
+    ? "bg-[radial-gradient(ellipse_at_50%_45%,_rgba(56,189,248,0.14),_rgba(168,85,247,0.08),_transparent_65%)]"
+    : telemetry.chartStatus === "crashed"
+    ? "bg-[radial-gradient(ellipse_at_50%_45%,_rgba(220,38,38,0.12),_transparent_62%)]"
+    : "bg-transparent";
 
   return (
-    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#07090F] text-zinc-100">
-      {/* Top Studio Navbar */}
-      <header className="relative z-30 flex h-14 shrink-0 items-center justify-between border-b border-white/10 bg-[#0B0E17]/95 px-5 shadow-[inset_0_-1px_0_rgba(255,255,255,0.06)] backdrop-blur-2xl">
-        <div className="flex items-center gap-2.5 whitespace-nowrap">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-400 to-teal-500 text-zinc-950 shadow-md shadow-emerald-500/20">
-            <Activity className="h-4 w-4" strokeWidth={2.5} />
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#080A0F] text-zinc-100">
+      {/* Top 2px Gemini Shimmer Accent Beam */}
+      <div className="h-[2px] w-full shrink-0 ai-gradient-border" />
+
+      {/* 1. SLEEK SINGLE-ROW MNC HEADER */}
+      <header className="z-30 flex h-14 shrink-0 items-center justify-between border-b border-zinc-800/90 bg-[#0B0E14] px-4">
+        <div className="flex items-center gap-3 whitespace-nowrap">
+          {/* Expressive Cloud-Network Pulse Logo */}
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-gradient-to-br from-emerald-500/20 via-teal-500/15 to-sky-500/20 shadow-md shadow-emerald-500/15">
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none">
+              <path
+                d="M6.5 18H17.5C19.7 18 21.5 16.2 21.5 14C21.5 11.9 19.9 10.2 17.9 10C17.2 6.8 14.4 4.5 11 4.5C7.1 4.5 4 7.6 4 11.5C2.8 12.1 2 13.3 2 14.8C2 16.6 3.5 18 5.3 18H6.5Z"
+                fill="#10b981"
+                fillOpacity="0.22"
+                stroke="#34d399"
+                strokeWidth="1.6"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M7 13H9.5L11 9.5L13 15.5L14.5 12H17"
+                stroke="#ffffff"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </div>
-          <span className="text-base font-extrabold tracking-tight text-white">
-            Arch<span className="text-emerald-400">Pulse</span>
-          </span>
-          <span className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-300">
-            v2.0
-          </span>
+
+          {/* 2-Line Self-Explanatory Brand Heading */}
+          <div>
+            <div className="flex items-center gap-1.5">
+              <span className="ai-text-shimmer text-base font-black leading-none tracking-tight">
+                ArchPulse
+              </span>
+              <Sparkles className="h-3.5 w-3.5 animate-pulse text-sky-400" />
+            </div>
+            <p className="mt-0.5 text-[10.5px] font-medium leading-none text-zinc-400">
+              AI System Design &amp; Chaos Simulator
+            </p>
+          </div>
+
+          <ChevronRight className="h-3.5 w-3.5 text-zinc-700" />
+
+          <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900/80 px-2 py-1 text-[11px]">
+            <Globe className="h-3 w-3 text-zinc-400" />
+            <select
+              value={region}
+              onChange={(e) => setRegion(e.target.value)}
+              className="bg-transparent font-mono text-[11px] text-zinc-200 outline-none"
+            >
+              <option value="ap-south-1" className="bg-zinc-900">
+                ap-south-1
+              </option>
+              <option value="us-east-1" className="bg-zinc-900">
+                us-east-1
+              </option>
+              <option value="eu-west-1" className="bg-zinc-900">
+                eu-west-1
+              </option>
+            </select>
+          </div>
+
+          {/* Live Architecture Resilience Score */}
+          <div
+            className={`flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[10px] font-bold ${resilience.color}`}
+            title="Live Architecture Resilience Score (WAF, Redundancy, Cache & Health)"
+          >
+            <span>SCORE {resilience.score}/100</span>
+            <span className="rounded bg-black/30 px-1">{resilience.grade}</span>
+          </div>
         </div>
 
-        <div className="flex items-center gap-1 whitespace-nowrap rounded-xl border border-white/10 bg-black/40 p-1">
+        <div className="flex items-center gap-0.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-950 p-0.5">
           <button
             onClick={() => loadPreset("crash")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
               activePreset === "crash"
-                ? "bg-red-600/20 text-red-400 shadow-sm"
+                ? "bg-red-500/15 text-red-400"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            💥 Monolith
+            Single-Node
           </button>
           <button
             onClick={() => loadPreset("scaled")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
               activePreset === "scaled"
-                ? "bg-emerald-500/20 text-emerald-300 shadow-sm"
+                ? "bg-emerald-500/15 text-emerald-300"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            🛡️ HA Cluster
+            HA Cluster
           </button>
           <button
             onClick={() => loadPreset("spike")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
               activePreset === "spike"
-                ? "bg-amber-500/20 text-amber-300 shadow-sm"
+                ? "bg-amber-500/15 text-amber-300"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            🔥 Flash Sale
+            Peak Load
           </button>
           <button
             onClick={() => loadPreset("ddos")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
               activePreset === "ddos"
-                ? "bg-cyan-500/20 text-cyan-300 shadow-sm"
+                ? "bg-cyan-500/15 text-cyan-300"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            🚨 DDoS Shield
+            DDoS Shield
           </button>
         </div>
 
-        <div className="flex items-center gap-2 whitespace-nowrap">
+        <div className="flex items-center gap-1.5 whitespace-nowrap">
+          <button
+            onClick={exportDiagramPNG}
+            className="flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-[10px] font-semibold text-zinc-300 transition hover:border-zinc-700 hover:text-white"
+            title="Export Diagram as PNG"
+          >
+            <Download className="h-3 w-3" />
+            PNG
+          </button>
+
+          <button
+            onClick={clearBoard}
+            className="flex items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-400 transition hover:border-red-500/40 hover:text-red-400"
+            title="Reset Canvas"
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+
+          <div className="mx-0.5 h-4 w-px bg-zinc-800" />
+
           {isRunning && (
             <>
               <button
                 onClick={killRandomServer}
-                className="flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-600/15 px-3 py-1.5 font-mono text-xs font-bold text-red-400 transition hover:bg-red-600/25 active:scale-95"
+                className="flex items-center gap-1 rounded-md border border-red-500/35 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold text-red-400 transition hover:bg-red-500/20"
               >
-                <Skull className="h-3.5 w-3.5" />
-                Kill Server
+                <PowerOff className="h-3 w-3" />
+                Inject Fault
               </button>
 
               {anyKilled && (
                 <button
                   onClick={reviveAllNodes}
-                  className="flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 font-mono text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/25 active:scale-95"
+                  className="flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Revive
+                  <RotateCcw className="h-3 w-3" />
+                  Restore
                 </button>
               )}
 
               <button
                 onClick={triggerTrafficSpike}
-                className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 font-mono text-xs font-bold text-amber-300 transition hover:bg-amber-500/25 active:scale-95"
+                className="flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-500/20"
               >
-                <Flame className="h-3.5 w-3.5" />
-                +300 Spike
+                <Flame className="h-3 w-3" />
+                +300
               </button>
             </>
           )}
@@ -465,410 +721,468 @@ function ModernStudioApp() {
           {!isRunning ? (
             <button
               onClick={() => runSimulation()}
-              className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-zinc-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 active:scale-95"
+              className="flex items-center gap-1 rounded-md bg-emerald-500 px-3 py-1 text-[11px] font-bold text-zinc-950 transition hover:bg-emerald-400"
             >
-              <Play className="h-3.5 w-3.5 fill-current" />
-              Run Simulation
+              <Play className="h-3 w-3 fill-current" />
+              Run
             </button>
           ) : (
             <button
               onClick={stopSimulation}
-              className="flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-lg shadow-red-600/25 transition hover:bg-red-500 active:scale-95"
+              className="flex items-center gap-1 rounded-md bg-red-600 px-3 py-1 text-[11px] font-bold text-white transition hover:bg-red-500"
             >
-              <Square className="h-3.5 w-3.5 fill-current" />
-              Stop Test
+              <Pause className="h-3 w-3 fill-current" />
+              Pause
             </button>
           )}
         </div>
       </header>
 
-      {/* Main Workspace */}
-      <div className="relative min-h-0 flex-1">
-        <div
-          className={`pointer-events-none absolute inset-0 transition-all duration-700 ${bgGlow}`}
-        />
-
-        {/* Centered Headline + AI Bar */}
-        <div className="pointer-events-none absolute top-3.5 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center">
-          <h1 className="whitespace-nowrap bg-gradient-to-b from-white via-zinc-100 to-zinc-400 bg-clip-text text-xl font-extrabold tracking-tight text-transparent">
-            Simulate Traffic Spikes &amp; Server Crashes Live
-          </h1>
-
-          <form
-            onSubmit={generateWithAI}
-            className="pointer-events-auto mt-2 flex w-[470px] items-center gap-2 rounded-xl border border-white/15 bg-[#0D111A]/95 p-1.5 shadow-[0_12px_35px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-2xl"
-          >
-            <Sparkles className="ml-2 h-4 w-4 shrink-0 text-amber-400" />
-            <input
-              type="text"
-              value={aiPrompt}
-              onChange={(e) => setAiPrompt(e.target.value)}
-              placeholder='Ask AI: "Zomato backend for 800 req/s"'
-              className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder-zinc-500 outline-none"
-            />
-            <button
-              type="submit"
-              disabled={isGenerating || !aiPrompt.trim()}
-              className="flex shrink-0 items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-zinc-950 transition hover:bg-amber-300 disabled:opacity-50"
-            >
-              {isGenerating ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Designing...
-                </>
-              ) : (
-                "Generate"
-              )}
-            </button>
-          </form>
-
-          {aiError && (
-            <p className="pointer-events-auto mt-1.5 rounded-lg border border-red-500/40 bg-red-950/90 px-3 py-1 text-[11px] text-red-300">
-              {aiError}
+      {/* 2. 3-ZONE CONSOLE BODY */}
+      <div className="flex min-h-0 flex-1">
+        <aside className="flex w-64 shrink-0 flex-col gap-4 overflow-y-auto border-r border-zinc-800/90 bg-[#0B0E14] p-3 pb-12">
+          <div>
+            <p className="mb-2 px-1 font-mono text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+              Service Catalog
             </p>
-          )}
-        </div>
-
-        {/* Canvas */}
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          defaultEdgeOptions={{
-            style: { stroke: "#52525b", strokeWidth: 2 },
-          }}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onConnect={onConnect}
-          onNodeClick={(_, node) => {
-            setSelectedNodeId(node.id);
-            setActiveTab("settings");
-            setPanelOpen(true);
-          }}
-          onPaneClick={() => setSelectedNodeId(null)}
-          style={{ background: "transparent" }}
-          fitView
-          fitViewOptions={{ padding: 0.48 }}
-        >
-          <Background
-            id="minor-grid"
-            gap={24}
-            color="#121622"
-            variant={BackgroundVariant.Lines}
-          />
-          <Background
-            id="major-grid"
-            gap={120}
-            color="#1D2436"
-            variant={BackgroundVariant.Lines}
-          />
-          <Controls className="!bottom-14 !left-4 !rounded-xl !border !border-white/10 !bg-[#0D111A]/90 !backdrop-blur-xl [&>button]:!border-white/10 [&>button]:!bg-transparent [&>button]:!text-zinc-300 hover:[&>button]:!bg-white/10" />
-        </ReactFlow>
-
-        {/* Left Telemetry Card */}
-        <div className="pointer-events-none absolute top-5 left-4 z-20 w-64 rounded-2xl border border-white/10 bg-[#0D111A]/90 p-4 shadow-[0_20px_50px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-2xl">
-          <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-            <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-zinc-400">
-              Live Telemetry
-            </span>
-            {!isRunning ? (
-              <span className="rounded bg-zinc-800 px-2 py-0.5 font-mono text-[10px] font-bold text-zinc-400">
-                PAUSED
-              </span>
-            ) : telemetry.crashedCount > 0 ? (
-              <span className="flex items-center gap-1 rounded bg-red-600 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
-                <AlertTriangle className="h-3 w-3" />
-                {telemetry.crashedCount} CRASHED
-              </span>
-            ) : (
-              <span className="flex items-center gap-1 rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-400">
-                <CheckCircle2 className="h-3 w-3" />
-                HEALTHY
-              </span>
-            )}
-          </div>
-
-          <div className="mt-3 grid grid-cols-2 gap-3 tabular-nums">
-            <div>
-              <p className="font-mono text-[10px] text-zinc-500">TRAFFIC</p>
-              <p className="whitespace-nowrap font-mono text-sm font-bold text-white">
-                {telemetry.totalTraffic} req/s
-              </p>
-            </div>
-            <div>
-              <p className="flex items-center gap-1 font-mono text-[10px] text-zinc-500">
-                <ShieldCheck className="h-3 w-3" />
-                {telemetry.totalBlocked > 0 ? "MITIGATED" : "SUCCESS"}
-              </p>
-              <p
-                className={`whitespace-nowrap font-mono text-sm font-bold ${
-                  telemetry.crashedCount > 0
-                    ? "text-red-500"
-                    : telemetry.totalBlocked > 0
-                    ? "text-cyan-400"
-                    : "text-emerald-400"
-                }`}
-              >
-                {telemetry.totalBlocked > 0
-                  ? `${telemetry.totalBlocked} req/s`
-                  : telemetry.successRate}
-              </p>
+            <div className="space-y-1.5">
+              {SIDEBAR_COMPONENTS.map((item) => (
+                <button
+                  key={item.kind}
+                  onClick={() => addComponent(item.kind)}
+                  className={`group flex w-full items-center justify-between rounded-lg border border-zinc-800/90 bg-[#111520] px-2.5 py-2 text-left transition ${item.hoverBorder}`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border ${item.iconBg}`}
+                    >
+                      {item.icon}
+                    </span>
+                    <div>
+                      <p className="text-xs font-semibold leading-tight text-zinc-100">
+                        {item.title}
+                      </p>
+                      <p className="text-[10px] leading-tight text-zinc-500">
+                        {item.desc}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="flex h-5 w-5 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-zinc-400 transition group-hover:border-zinc-600 group-hover:text-white">
+                    <Plus className="h-3 w-3" />
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
 
-          <div className="mt-3 border-t border-white/10 pt-2.5">
-            <div className="flex items-center justify-between tabular-nums">
-              <span className="flex items-center gap-1 font-mono text-[10px] text-zinc-500">
-                <Gauge className="h-3 w-3" /> AVG LATENCY
-              </span>
-              <span
-                className={`whitespace-nowrap font-mono text-xs font-bold ${
-                  telemetry.crashedCount > 0 ? "text-red-500" : "text-emerald-400"
-                }`}
-              >
-                {telemetry.latency}
-              </span>
-            </div>
-            <LatencyAreaChart
-              history={latencyHistory}
-              status={telemetry.chartStatus}
-            />
-          </div>
-        </div>
+          {/* Gemini-Style Shimmering AI Architect */}
+          <div
+            className={`rounded-xl p-[1.5px] transition-all duration-300 ${
+              isGenerating
+                ? "ai-gradient-border-fast shadow-[0_0_28px_rgba(56,189,248,0.45)]"
+                : "ai-gradient-border shadow-[0_0_16px_rgba(99,102,241,0.18)]"
+            }`}
+          >
+            <div className="rounded-[10.5px] bg-[#0B0F1A] p-3">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-xs font-bold text-white">
+                  <Sparkles
+                    className={`h-3.5 w-3.5 ${
+                      isGenerating
+                        ? "animate-spin text-cyan-300"
+                        : "text-sky-400"
+                    }`}
+                  />
+                  AI Architect
+                </span>
+                <span className="rounded-full border border-sky-400/30 bg-sky-500/15 px-2 py-0.5 font-mono text-[9px] font-bold text-sky-300">
+                  {isGenerating ? "THINKING..." : "COPILOT"}
+                </span>
+              </div>
 
-        {/* Right Collapsible Panel */}
-        <div className="pointer-events-auto absolute top-5 right-4 z-20 w-76 overflow-hidden rounded-2xl border border-white/10 bg-[#0D111A]/90 shadow-[0_20px_50px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-2xl">
-          <div className="flex items-center justify-between border-b border-white/10 bg-black/30 p-1">
-            <div className="grid flex-1 grid-cols-3 gap-0.5">
-              <button
-                onClick={() => {
-                  setActiveTab("advisor");
-                  setPanelOpen(true);
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  runAIPrompt(aiPrompt);
                 }}
-                className={`flex items-center justify-center gap-1 rounded-lg py-1.5 font-mono text-[11px] font-semibold transition ${
-                  activeTab === "advisor" && panelOpen
-                    ? "bg-white/10 text-white"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
+                className="mt-2.5 space-y-2"
               >
-                <Lightbulb className="h-3.5 w-3.5 text-amber-400" />
-                Advisor
-              </button>
-              <button
-                onClick={() => {
-                  setActiveTab("logs");
-                  setPanelOpen(true);
-                }}
-                className={`flex items-center justify-center gap-1 rounded-lg py-1.5 font-mono text-[11px] font-semibold transition ${
-                  activeTab === "logs" && panelOpen
-                    ? "bg-white/10 text-white"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                <Terminal className="h-3.5 w-3.5 text-emerald-400" />
-                Logs
-              </button>
-              <button
-                onClick={() => {
-                  setActiveTab("settings");
-                  setPanelOpen(true);
-                }}
-                className={`flex items-center justify-center gap-1 rounded-lg py-1.5 font-mono text-[11px] font-semibold transition ${
-                  activeTab === "settings" && panelOpen
-                    ? "bg-white/10 text-white"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                <Sliders className="h-3.5 w-3.5 text-sky-400" />
-                Edit
-              </button>
-            </div>
-            <button
-              onClick={() => setPanelOpen((o) => !o)}
-              className="ml-1 rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white"
-              title={panelOpen ? "Collapse panel" : "Expand panel"}
-            >
-              {panelOpen ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
+                <textarea
+                  rows={2}
+                  value={aiPrompt}
+                  onChange={(e) => setAiPrompt(e.target.value)}
+                  placeholder='e.g. "Zomato API 900 req/s with WAF"'
+                  className="w-full resize-none rounded-lg border border-zinc-800 bg-black/60 p-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-sky-400/60"
+                />
+                <button
+                  type="submit"
+                  disabled={isGenerating || !aiPrompt.trim()}
+                  className={`flex w-full items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold text-zinc-950 transition disabled:opacity-50 ${
+                    isGenerating
+                      ? "ai-gradient-border-fast text-white"
+                      : "bg-gradient-to-r from-sky-400 via-indigo-300 to-amber-300 hover:brightness-110"
+                  }`}
+                >
+                  {isGenerating ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Synthesizing...
+                    </>
+                  ) : (
+                    <>
+                      <Zap className="h-3.5 w-3.5 fill-current" />
+                      Generate Architecture
+                    </>
+                  )}
+                </button>
+              </form>
+
+              {aiError && (
+                <p className="mt-2 rounded-lg border border-red-500/40 bg-red-950/80 p-2 text-[11px] text-red-300">
+                  {aiError}
+                </p>
               )}
+
+              <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+                {QUICK_AI_PROMPTS.map((q) => (
+                  <button
+                    key={q.label}
+                    type="button"
+                    onClick={() => runAIPrompt(q.prompt)}
+                    className="truncate rounded-md border border-zinc-800 bg-zinc-900/90 px-2 py-1 text-[10px] text-zinc-300 transition hover:border-sky-400/40 hover:text-white"
+                  >
+                    {q.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        {/* CENTER CANVAS */}
+        <main className="relative min-w-0 flex-1 bg-[#080A0F]">
+          <div
+            className={`pointer-events-none absolute inset-0 transition-all duration-700 ${bgGlow}`}
+          />
+
+          <div className="pointer-events-none absolute top-3 right-4 left-4 z-10 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 rounded-md border border-zinc-800 bg-[#0B0E14]/90 px-2.5 py-1 backdrop-blur-md">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+              <span className="font-mono text-[10px] font-semibold tracking-wider text-zinc-300">
+                {region.toUpperCase()} • {nodes.length} SERVICES • {edges.length} ROUTES
+              </span>
+            </div>
+
+            {/* Dynamic Live Scenario Description */}
+            <div className="hidden xl:flex items-center gap-2 rounded-full border border-zinc-800 bg-[#0B0E14]/90 px-3.5 py-1 text-[11px] font-medium text-zinc-300 backdrop-blur-md">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  telemetry.crashedCount > 0
+                    ? "bg-red-500"
+                    : activePreset === "ddos"
+                    ? "bg-cyan-400"
+                    : activePreset === "spike"
+                    ? "bg-amber-400"
+                    : "bg-emerald-400"
+                }`}
+              />
+              <span>
+                {telemetry.crashedCount > 0
+                  ? `Incident Active: ${telemetry.crashedCount} Service(s) Overloaded — Click Auto-Scale`
+                  : activePreset === "ddos"
+                  ? "Edge WAF Active — Mitigating 3,000 req/s Botnet Flood"
+                  : activePreset === "spike"
+                  ? "Peak Traffic Surge — Evaluating 900 req/s Cache Shield"
+                  : activePreset === "scaled"
+                  ? "Multi-Node HA Cluster — Balanced & Fault-Tolerant"
+                  : "Custom Cloud Topology — Live Traffic Simulation"}
+              </span>
+            </div>
+
+            <button
+              onClick={() => fitView({ padding: 0.22, duration: 350 })}
+              className="pointer-events-auto flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#0B0E14]/90 px-2.5 py-1 font-mono text-[10px] font-semibold text-zinc-300 backdrop-blur-md transition hover:border-zinc-600 hover:text-white"
+            >
+              <Maximize2 className="h-3 w-3" />
+              Fit View
             </button>
           </div>
 
-          {panelOpen && (
-            <div className="max-h-64 overflow-y-auto p-3.5">
-              {activeTab === "advisor" && (
-                <div>
-                  {autoFixes.length === 0 ? (
-                    <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs leading-relaxed text-emerald-200">
-                      ✅ All systems nominal! Test <strong>🚨 DDoS Shield</strong>{" "}
-                      or click <strong>Kill Server</strong> to verify failover.
-                    </div>
-                  ) : (
-                    <ul className="space-y-2">
+          {isGenerating && (
+            <div className="pointer-events-none absolute top-14 left-1/2 z-20 -translate-x-1/2 rounded-full p-[1.5px] ai-gradient-border-fast shadow-[0_0_30px_rgba(56,189,248,0.5)]">
+              <div className="flex items-center gap-2 rounded-full bg-[#090D18] px-4 py-1.5 text-xs font-semibold text-white">
+                <Sparkles className="h-3.5 w-3.5 animate-pulse text-sky-300" />
+                AI Architect is synthesizing cloud topology...
+              </div>
+            </div>
+          )}
+
+          <div className="pointer-events-none absolute bottom-3 right-4 z-10 rounded-md border border-zinc-800 bg-[#0B0E14]/85 px-2.5 py-1 font-mono text-[10px] text-zinc-500 backdrop-blur-md">
+            Drag services • Connect ports • Backspace to remove
+          </div>
+
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            defaultEdgeOptions={{
+              style: { stroke: "#52525b", strokeWidth: 2 },
+            }}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            onNodeClick={(_, node) => {
+              setSelectedNodeId(node.id);
+              setRightMode("settings");
+            }}
+            onPaneClick={() => setSelectedNodeId(null)}
+            style={{ background: "transparent" }}
+            fitView
+            fitViewOptions={{ padding: 0.22 }}
+          >
+            <Background
+              id="minor-grid"
+              gap={24}
+              color="#121620"
+              variant={BackgroundVariant.Lines}
+            />
+            <Background
+              id="major-grid"
+              gap={120}
+              color="#1B2130"
+              variant={BackgroundVariant.Lines}
+            />
+            <Controls className="!bottom-3 !left-3 !rounded-lg !border !border-zinc-800 !bg-[#0B0E14]/95 [&>button]:!border-zinc-800 [&>button]:!bg-transparent [&>button]:!text-zinc-300 hover:[&>button]:!bg-zinc-800" />
+          </ReactFlow>
+        </main>
+
+        {/* RIGHT SIDEBAR: OBSERVABILITY & TELEMETRY */}
+        <aside className="flex w-76 shrink-0 flex-col border-l border-zinc-800/90 bg-[#0B0E14]">
+          <div className="border-b border-zinc-800/90 p-3.5">
+            <div className="flex items-center justify-between pb-2.5">
+              <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+                Observability
+              </span>
+              {!isRunning ? (
+                <span className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-[10px] font-bold text-zinc-400">
+                  PAUSED
+                </span>
+              ) : telemetry.crashedCount > 0 ? (
+                <span className="flex items-center gap-1 rounded bg-red-600 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
+                  <AlertTriangle className="h-3 w-3" />
+                  {telemetry.crashedCount} CRITICAL
+                </span>
+              ) : (
+                <span className="flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-400">
+                  <CheckCircle2 className="h-3 w-3" />
+                  SLA 99.98%
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 rounded-lg border border-zinc-800 bg-[#111520] p-2.5 tabular-nums">
+              <div>
+                <p className="font-mono text-[10px] text-zinc-500">THROUGHPUT</p>
+                <p className="whitespace-nowrap font-mono text-sm font-bold text-white">
+                  {telemetry.totalTraffic} req/s
+                </p>
+              </div>
+              <div>
+                <p className="flex items-center gap-1 font-mono text-[10px] text-zinc-500">
+                  <ShieldCheck className="h-3 w-3" />
+                  {telemetry.totalBlocked > 0 ? "MITIGATED" : "AVAILABILITY"}
+                </p>
+                <p
+                  className={`whitespace-nowrap font-mono text-sm font-bold ${
+                    telemetry.crashedCount > 0
+                      ? "text-red-400"
+                      : telemetry.totalBlocked > 0
+                      ? "text-cyan-400"
+                      : "text-emerald-400"
+                  }`}
+                >
+                  {telemetry.totalBlocked > 0
+                    ? `${telemetry.totalBlocked} req/s`
+                    : telemetry.successRate}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-2.5 rounded-lg border border-zinc-800 bg-[#111520] p-2.5">
+              <div className="flex items-center justify-between tabular-nums">
+                <span className="flex items-center gap-1 font-mono text-[10px] text-zinc-500">
+                  <Gauge className="h-3 w-3" /> P95 LATENCY
+                </span>
+                <span
+                  className={`whitespace-nowrap font-mono text-xs font-bold ${
+                    telemetry.crashedCount > 0 ? "text-red-400" : "text-emerald-400"
+                  }`}
+                >
+                  {telemetry.latency}
+                </span>
+              </div>
+              <LatencyAreaChart
+                history={latencyHistory}
+                status={telemetry.chartStatus}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 border-b border-zinc-800/90 bg-zinc-950/60 p-1">
+            <button
+              onClick={() => setRightMode("advisor")}
+              className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 font-mono text-[11px] font-semibold transition ${
+                rightMode === "advisor"
+                  ? "bg-zinc-800 text-white"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <Lightbulb className="h-3.5 w-3.5 text-amber-400" />
+              Diagnostics
+            </button>
+            <button
+              onClick={() => setRightMode("settings")}
+              className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 font-mono text-[11px] font-semibold transition ${
+                rightMode === "settings"
+                  ? "bg-zinc-800 text-white"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <Sliders className="h-3.5 w-3.5 text-sky-400" />
+              Node Config
+            </button>
+          </div>
+
+          <div className="max-h-44 overflow-y-auto border-b border-zinc-800/90 p-3.5">
+            {rightMode === "advisor" ? (
+              <div className="space-y-2">
+                {autoFixes.length === 0 ? (
+                  <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2.5 text-xs leading-relaxed text-emerald-300">
+                    All services healthy. Use <strong>Inject Fault</strong> or{" "}
+                    <strong>+300 Burst</strong> to test resilience.
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      onClick={autoScaleFix}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-500 py-2 text-xs font-bold text-zinc-950 transition hover:bg-emerald-400"
+                    >
+                      <Wrench className="h-3.5 w-3.5" />
+                      Auto-Scale Capacity
+                    </button>
+                    <ul className="space-y-1.5">
                       {autoFixes.map((fix, i) => (
                         <li
                           key={i}
-                          className="rounded-xl border border-red-500/30 bg-red-600/10 p-2.5 text-xs text-red-200"
+                          className="rounded-lg border border-red-500/30 bg-red-500/10 p-2 text-[11px] text-red-200"
                         >
                           {fix}
                         </li>
                       ))}
                     </ul>
-                  )}
-                </div>
-              )}
+                  </>
+                )}
+              </div>
+            ) : !selectedNode ? (
+              <p className="text-xs leading-relaxed text-zinc-400">
+                Select any service node on the topology canvas to adjust capacity or
+                simulate instance failure.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                <p className="font-mono text-xs font-bold text-white">
+                  {selectedNode.data.name}
+                </p>
 
-              {activeTab === "logs" && (
-                <div className="space-y-1.5 rounded-xl border border-white/10 bg-black/50 p-3 font-mono text-[11px] leading-relaxed">
-                  {incidentLogs.map((log, idx) => (
-                    <p key={idx} className="text-zinc-300">
-                      <span className="text-zinc-600">&gt; </span>
-                      {log}
-                    </p>
-                  ))}
-                </div>
-              )}
-
-              {activeTab === "settings" && (
-                <div>
-                  {!selectedNode ? (
-                    <p className="text-xs leading-relaxed text-zinc-400">
-                      Click any node on the canvas (Edge WAF, Server, Cache, or Database) to
-                      tune its limit or simulate an outage.
-                    </p>
-                  ) : (
-                    <div className="space-y-3">
-                      <p className="font-mono text-xs font-bold text-white">
-                        {selectedNode.data.name}
-                      </p>
-
-                      {selectedNode.data.kind !== "balancer" && (
-                        <div>
-                          <label className="block font-mono text-[11px] text-zinc-400">
-                            {selectedNode.data.kind === "users"
-                              ? "INCOMING TRAFFIC"
-                              : selectedNode.data.kind === "firewall"
-                              ? "WAF RATE LIMIT"
-                              : selectedNode.data.kind === "cache"
-                              ? "CACHE HIT RATE"
-                              : "MAX CAPACITY"}
-                          </label>
-                          <div className="mt-1 font-mono text-2xl font-bold text-emerald-400 tabular-nums">
-                            {selectedNode.data.limit}
-                            <span className="ml-1 text-xs text-zinc-400">
-                              {selectedNode.data.kind === "cache" ? "%" : "req/s"}
-                            </span>
-                          </div>
-                          <input
-                            type="range"
-                            min={selectedNode.data.kind === "cache" ? 0 : 20}
-                            max={
-                              selectedNode.data.kind === "cache"
-                                ? 95
-                                : selectedNode.data.kind === "users"
-                                ? 4000
-                                : 2000
-                            }
-                            step={selectedNode.data.kind === "cache" ? 5 : 20}
-                            value={selectedNode.data.limit}
-                            onChange={(e) =>
-                              updateSelectedLimit(Number(e.target.value))
-                            }
-                            className="mt-2 w-full accent-emerald-400"
-                          />
-                        </div>
-                      )}
-
-                      {selectedNode.data.kind !== "users" && (
-                        <button
-                          onClick={toggleSelectedKill}
-                          className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 font-mono text-xs font-bold transition ${
-                            selectedNode.data.killed
-                              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
-                              : "border-red-500/40 bg-red-600/20 text-red-400 hover:bg-red-600/30"
-                          }`}
-                        >
-                          {selectedNode.data.killed ? (
-                            <>
-                              <RotateCcw className="h-3.5 w-3.5" /> Restore Node
-                            </>
-                          ) : (
-                            <>
-                              <Skull className="h-3.5 w-3.5" /> Terminate Node
-                            </>
-                          )}
-                        </button>
-                      )}
+                {selectedNode.data.kind !== "balancer" && (
+                  <div>
+                    <label className="block font-mono text-[10px] text-zinc-400">
+                      {selectedNode.data.kind === "users"
+                        ? "INGRESS RATE"
+                        : selectedNode.data.kind === "firewall"
+                        ? "WAF RATE LIMIT"
+                        : selectedNode.data.kind === "cache"
+                        ? "CACHE HIT RATIO"
+                        : "MAX CAPACITY"}
+                    </label>
+                    <div className="mt-0.5 font-mono text-xl font-bold text-emerald-400 tabular-nums">
+                      {selectedNode.data.limit}
+                      <span className="ml-1 text-xs text-zinc-400">
+                        {selectedNode.data.kind === "cache" ? "%" : "req/s"}
+                      </span>
                     </div>
-                  )}
-                </div>
-              )}
+                    <input
+                      type="range"
+                      min={selectedNode.data.kind === "cache" ? 0 : 20}
+                      max={
+                        selectedNode.data.kind === "cache"
+                          ? 95
+                          : selectedNode.data.kind === "users"
+                          ? 4000
+                          : 2000
+                      }
+                      step={selectedNode.data.kind === "cache" ? 5 : 20}
+                      value={selectedNode.data.limit}
+                      onChange={(e) =>
+                        updateSelectedLimit(Number(e.target.value))
+                      }
+                      className="mt-1.5 w-full accent-emerald-400"
+                    />
+                  </div>
+                )}
+
+                {selectedNode.data.kind !== "users" && (
+                  <button
+                    onClick={toggleSelectedKill}
+                    className={`flex w-full items-center justify-center gap-2 rounded-lg border px-3 py-1.5 font-mono text-xs font-bold transition ${
+                      selectedNode.data.killed
+                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                        : "border-red-500/40 bg-red-600/15 text-red-400 hover:bg-red-600/25"
+                    }`}
+                  >
+                    {selectedNode.data.killed ? (
+                      <>
+                        <RotateCcw className="h-3.5 w-3.5" /> Restore Instance
+                      </>
+                    ) : (
+                      <>
+                        <PowerOff className="h-3.5 w-3.5" /> Terminate Instance
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex min-h-0 flex-1 flex-col p-3.5">
+            <p className="mb-2 flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+              <Terminal className="h-3.5 w-3.5 text-emerald-400" />
+              System Event Stream
+            </p>
+            <div className="flex-1 space-y-1.5 overflow-y-auto rounded-lg border border-zinc-800 bg-black/60 p-2.5 font-mono text-[10.5px] leading-relaxed">
+              {incidentLogs.map((log, idx) => {
+                const logColor =
+                  log.includes("[CRIT]") || log.includes("[DOWN]") || log.includes("[FAULT]")
+                    ? "text-red-400"
+                    : log.includes("[SHIELD]") || log.includes("[WAF]")
+                    ? "text-cyan-300"
+                    : log.includes("[AI]")
+                    ? "text-sky-300"
+                    : log.includes("[WARN]") || log.includes("[SPIKE]")
+                    ? "text-amber-300"
+                    : log.includes("[OK]") || log.includes("[AUTOSCALE]") || log.includes("[RESTORE]")
+                    ? "text-emerald-400"
+                    : "text-zinc-300";
+                return (
+                  <p key={idx} className={logColor}>
+                    {log}
+                  </p>
+                );
+              })}
             </div>
-          )}
-        </div>
-
-        {/* Bottom Dock */}
-        <div className="pointer-events-auto absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/15 bg-[#0D111A]/90 px-3 py-2 shadow-[0_20px_50px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-2xl">
-          <button
-            onClick={() => addComponent("users")}
-            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-sky-400/50 hover:bg-sky-500/15"
-          >
-            <Users className="h-4 w-4 text-sky-400" />
-            Traffic
-          </button>
-
-          <button
-            onClick={() => addComponent("firewall")}
-            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-cyan-400/50 hover:bg-cyan-500/15"
-          >
-            <Shield className="h-4 w-4 text-cyan-300" />
-            Edge WAF
-          </button>
-
-          <button
-            onClick={() => addComponent("balancer")}
-            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-amber-400/50 hover:bg-amber-500/15"
-          >
-            <Scale className="h-4 w-4 text-amber-400" />
-            Balancer
-          </button>
-
-          <button
-            onClick={() => addComponent("server")}
-            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-emerald-400/50 hover:bg-emerald-500/15"
-          >
-            <Server className="h-4 w-4 text-emerald-400" />
-            Server
-          </button>
-
-          <button
-            onClick={() => addComponent("cache")}
-            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-orange-400/50 hover:bg-orange-500/15"
-          >
-            <Zap className="h-4 w-4 text-orange-400" />
-            Cache
-          </button>
-
-          <button
-            onClick={() => addComponent("database")}
-            className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-1 hover:border-indigo-400/50 hover:bg-indigo-500/15"
-          >
-            <Database className="h-4 w-4 text-indigo-400" />
-            Database
-          </button>
-
-          <div className="mx-1 h-6 w-px bg-white/15" />
-
-          <button
-            onClick={clearBoard}
-            className="flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-600/15 px-2.5 py-2 text-xs font-semibold text-red-400 transition-all duration-200 hover:-translate-y-1 hover:bg-red-600/25"
-          >
-            <Trash2 className="h-4 w-4" />
-            Clear
-          </button>
-        </div>
+          </div>
+        </aside>
       </div>
     </div>
   );
@@ -877,7 +1191,7 @@ function ModernStudioApp() {
 export default function Home() {
   return (
     <ReactFlowProvider>
-      <ModernStudioApp />
+      <EnterpriseDashboard />
     </ReactFlowProvider>
   );
 }
