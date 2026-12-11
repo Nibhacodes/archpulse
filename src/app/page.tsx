@@ -553,14 +553,13 @@ function EnterpriseDashboard() {
     : "bg-transparent";
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#080A0F] text-zinc-100">
+    <div className="flex min-h-screen w-full flex-col overflow-x-hidden bg-[#080A0F] text-zinc-100 lg:h-screen lg:w-screen lg:overflow-hidden">
       {/* Top 2px Gemini Shimmer Accent Beam */}
       <div className="h-[2px] w-full shrink-0 ai-gradient-border" />
 
-      {/* 1. SLEEK SINGLE-ROW MNC HEADER */}
-      <header className="z-30 flex h-14 shrink-0 items-center justify-between border-b border-zinc-800/90 bg-[#0B0E14] px-4">
-        <div className="flex items-center gap-3 whitespace-nowrap">
-          {/* Expressive Cloud-Network Pulse Logo */}
+      {/* 1. RESPONSIVE HEADER (Single-row on Desktop, Clean Wrap on Mobile) */}
+      <header className="z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-800/90 bg-[#0B0E14] px-3 py-2.5 lg:h-14 lg:flex-nowrap lg:px-4 lg:py-0">
+        <div className="flex flex-wrap items-center gap-2.5 whitespace-nowrap">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-gradient-to-br from-emerald-500/20 via-teal-500/15 to-sky-500/20 shadow-md shadow-emerald-500/15">
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none">
               <path
@@ -581,7 +580,6 @@ function EnterpriseDashboard() {
             </svg>
           </div>
 
-          {/* 2-Line Self-Explanatory Brand Heading */}
           <div>
             <div className="flex items-center gap-1.5">
               <span className="ai-text-shimmer text-base font-black leading-none tracking-tight">
@@ -594,9 +592,9 @@ function EnterpriseDashboard() {
             </p>
           </div>
 
-          <ChevronRight className="h-3.5 w-3.5 text-zinc-700" />
+          <ChevronRight className="hidden h-3.5 w-3.5 text-zinc-700 lg:block" />
 
-          <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900/80 px-2 py-1 text-[11px]">
+          <div className="hidden items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900/80 px-2 py-1 text-[11px] sm:flex">
             <Globe className="h-3 w-3 text-zinc-400" />
             <select
               value={region}
@@ -615,20 +613,19 @@ function EnterpriseDashboard() {
             </select>
           </div>
 
-          {/* Live Architecture Resilience Score */}
           <div
             className={`flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[10px] font-bold ${resilience.color}`}
-            title="Live Architecture Resilience Score (WAF, Redundancy, Cache & Health)"
+            title="Live Architecture Resilience Score"
           >
             <span>SCORE {resilience.score}/100</span>
             <span className="rounded bg-black/30 px-1">{resilience.grade}</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-0.5 whitespace-nowrap rounded-lg border border-zinc-800 bg-zinc-950 p-0.5">
+        <div className="flex flex-wrap items-center gap-0.5 rounded-lg border border-zinc-800 bg-zinc-950 p-0.5">
           <button
             onClick={() => loadPreset("crash")}
-            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+            className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
               activePreset === "crash"
                 ? "bg-red-500/15 text-red-400"
                 : "text-zinc-400 hover:text-zinc-200"
@@ -638,7 +635,7 @@ function EnterpriseDashboard() {
           </button>
           <button
             onClick={() => loadPreset("scaled")}
-            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+            className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
               activePreset === "scaled"
                 ? "bg-emerald-500/15 text-emerald-300"
                 : "text-zinc-400 hover:text-zinc-200"
@@ -648,7 +645,7 @@ function EnterpriseDashboard() {
           </button>
           <button
             onClick={() => loadPreset("spike")}
-            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+            className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
               activePreset === "spike"
                 ? "bg-amber-500/15 text-amber-300"
                 : "text-zinc-400 hover:text-zinc-200"
@@ -658,7 +655,7 @@ function EnterpriseDashboard() {
           </button>
           <button
             onClick={() => loadPreset("ddos")}
-            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+            className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
               activePreset === "ddos"
                 ? "bg-cyan-500/15 text-cyan-300"
                 : "text-zinc-400 hover:text-zinc-200"
@@ -668,7 +665,7 @@ function EnterpriseDashboard() {
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5 whitespace-nowrap">
+        <div className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
           <button
             onClick={exportDiagramPNG}
             className="flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-[10px] font-semibold text-zinc-300 transition hover:border-zinc-700 hover:text-white"
@@ -686,7 +683,7 @@ function EnterpriseDashboard() {
             <Trash2 className="h-3 w-3" />
           </button>
 
-          <div className="mx-0.5 h-4 w-px bg-zinc-800" />
+          <div className="mx-0.5 hidden h-4 w-px bg-zinc-800 sm:block" />
 
           {isRunning && (
             <>
@@ -738,14 +735,15 @@ function EnterpriseDashboard() {
         </div>
       </header>
 
-      {/* 2. 3-ZONE CONSOLE BODY */}
-      <div className="flex min-h-0 flex-1">
-        <aside className="flex w-64 shrink-0 flex-col gap-4 overflow-y-auto border-r border-zinc-800/90 bg-[#0B0E14] p-3 pb-12">
+      {/* 2. 3-ZONE BODY (Desktop: Side-by-Side | Mobile: Canvas First, Then Telemetry, Then Catalog/AI) */}
+      <div className="flex flex-1 flex-col lg:min-h-0 lg:flex-row">
+        {/* LEFT SIDEBAR (Mobile Order 3 | Desktop Order 1) */}
+        <aside className="order-3 flex w-full shrink-0 flex-col gap-4 border-t border-zinc-800/90 bg-[#0B0E14] p-3 pb-8 lg:order-1 lg:w-64 lg:overflow-y-auto lg:border-t-0 lg:border-r lg:pb-12">
           <div>
             <p className="mb-2 px-1 font-mono text-[10px] font-bold uppercase tracking-widest text-zinc-500">
               Service Catalog
             </p>
-            <div className="space-y-1.5">
+            <div className="grid grid-cols-2 gap-1.5 lg:grid-cols-1">
               {SIDEBAR_COMPONENTS.map((item) => (
                 <button
                   key={item.kind}
@@ -767,7 +765,7 @@ function EnterpriseDashboard() {
                       </p>
                     </div>
                   </div>
-                  <span className="flex h-5 w-5 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-zinc-400 transition group-hover:border-zinc-600 group-hover:text-white">
+                  <span className="hidden h-5 w-5 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-zinc-400 transition group-hover:border-zinc-600 group-hover:text-white sm:flex">
                     <Plus className="h-3 w-3" />
                   </span>
                 </button>
@@ -775,7 +773,6 @@ function EnterpriseDashboard() {
             </div>
           </div>
 
-          {/* Gemini-Style Shimmering AI Architect */}
           <div
             className={`rounded-xl p-[1.5px] transition-all duration-300 ${
               isGenerating
@@ -859,13 +856,13 @@ function EnterpriseDashboard() {
           </div>
         </aside>
 
-        {/* CENTER CANVAS */}
-        <main className="relative min-w-0 flex-1 bg-[#080A0F]">
+        {/* CENTER CANVAS (Mobile Order 1: 420px tall | Desktop Order 2: Full Height) */}
+        <main className="relative order-1 h-[420px] w-full shrink-0 bg-[#080A0F] lg:order-2 lg:h-auto lg:min-w-0 lg:flex-1">
           <div
             className={`pointer-events-none absolute inset-0 transition-all duration-700 ${bgGlow}`}
           />
 
-          <div className="pointer-events-none absolute top-3 right-4 left-4 z-10 flex items-center justify-between gap-2">
+          <div className="pointer-events-none absolute top-3 right-3 left-3 z-10 flex items-center justify-between gap-2 lg:right-4 lg:left-4">
             <div className="flex items-center gap-2 rounded-md border border-zinc-800 bg-[#0B0E14]/90 px-2.5 py-1 backdrop-blur-md">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
               <span className="font-mono text-[10px] font-semibold tracking-wider text-zinc-300">
@@ -873,8 +870,7 @@ function EnterpriseDashboard() {
               </span>
             </div>
 
-            {/* Dynamic Live Scenario Description */}
-            <div className="hidden xl:flex items-center gap-2 rounded-full border border-zinc-800 bg-[#0B0E14]/90 px-3.5 py-1 text-[11px] font-medium text-zinc-300 backdrop-blur-md">
+            <div className="hidden items-center gap-2 rounded-full border border-zinc-800 bg-[#0B0E14]/90 px-3.5 py-1 text-[11px] font-medium text-zinc-300 backdrop-blur-md xl:flex">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   telemetry.crashedCount > 0
@@ -909,7 +905,7 @@ function EnterpriseDashboard() {
           </div>
 
           {isGenerating && (
-            <div className="pointer-events-none absolute top-14 left-1/2 z-20 -translate-x-1/2 rounded-full p-[1.5px] ai-gradient-border-fast shadow-[0_0_30px_rgba(56,189,248,0.5)]">
+            <div className="pointer-events-none absolute top-14 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full p-[1.5px] ai-gradient-border-fast shadow-[0_0_30px_rgba(56,189,248,0.5)]">
               <div className="flex items-center gap-2 rounded-full bg-[#090D18] px-4 py-1.5 text-xs font-semibold text-white">
                 <Sparkles className="h-3.5 w-3.5 animate-pulse text-sky-300" />
                 AI Architect is synthesizing cloud topology...
@@ -917,7 +913,7 @@ function EnterpriseDashboard() {
             </div>
           )}
 
-          <div className="pointer-events-none absolute bottom-3 right-4 z-10 rounded-md border border-zinc-800 bg-[#0B0E14]/85 px-2.5 py-1 font-mono text-[10px] text-zinc-500 backdrop-blur-md">
+          <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-zinc-800 bg-[#0B0E14]/85 px-2.5 py-1 font-mono text-[10px] text-zinc-500 backdrop-blur-md sm:block">
             Drag services • Connect ports • Backspace to remove
           </div>
 
@@ -956,8 +952,8 @@ function EnterpriseDashboard() {
           </ReactFlow>
         </main>
 
-        {/* RIGHT SIDEBAR: OBSERVABILITY & TELEMETRY */}
-        <aside className="flex w-76 shrink-0 flex-col border-l border-zinc-800/90 bg-[#0B0E14]">
+        {/* RIGHT SIDEBAR (Mobile Order 2 | Desktop Order 3) */}
+        <aside className="order-2 flex w-full shrink-0 flex-col border-t border-zinc-800/90 bg-[#0B0E14] lg:order-3 lg:w-76 lg:border-t-0 lg:border-l">
           <div className="border-b border-zinc-800/90 p-3.5">
             <div className="flex items-center justify-between pb-2.5">
               <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-zinc-400">
@@ -1053,7 +1049,7 @@ function EnterpriseDashboard() {
             </button>
           </div>
 
-          <div className="max-h-44 overflow-y-auto border-b border-zinc-800/90 p-3.5">
+          <div className="max-h-48 overflow-y-auto border-b border-zinc-800/90 p-3.5">
             {rightMode === "advisor" ? (
               <div className="space-y-2">
                 {autoFixes.length === 0 ? (
@@ -1155,7 +1151,7 @@ function EnterpriseDashboard() {
             )}
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col p-3.5">
+          <div className="flex min-h-[160px] flex-1 flex-col p-3.5 lg:min-h-0">
             <p className="mb-2 flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-widest text-zinc-400">
               <Terminal className="h-3.5 w-3.5 text-emerald-400" />
               System Event Stream
