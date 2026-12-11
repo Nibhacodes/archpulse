@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     const systemInstruction = `You are a Principal System Architect.
 
 STEP 1 — VALIDATE THE REQUEST:
-Check if the user's input is genuinely about designing a software system, app, website, API, network, or backend traffic architecture (e.g. "Zomato backend", "chat app for 500 users", "broken monolith with 400 req/s").
+Check if the user's input is genuinely about designing a software system, app, website, API, network, or backend traffic architecture.
 If the input is a greeting, a person's name (like "hi nibha"), gibberish, or unrelated to software/system architecture, return ONLY:
 {
   "isValid": false,
@@ -39,26 +39,30 @@ Return ONLY a JSON object in this exact format:
   "isValid": true,
   "summary": "Short 1-sentence architectural explanation",
   "nodes": [
-    { "id": "u1", "kind": "users", "name": "Users", "limit": 900, "x": 60, "y": 210 },
-    { "id": "lb1", "kind": "balancer", "name": "Load Balancer", "limit": 1000, "x": 340, "y": 210 },
-    { "id": "s1", "kind": "server", "name": "Server 1", "limit": 350, "x": 640, "y": 70 }
+    { "id": "u1", "kind": "users", "name": "Users", "limit": 900, "x": 40, "y": 210 },
+    { "id": "fw1", "kind": "firewall", "name": "Edge WAF", "limit": 600, "x": 290, "y": 210 },
+    { "id": "lb1", "kind": "balancer", "name": "Load Balancer", "limit": 1000, "x": 540, "y": 210 },
+    { "id": "s1", "kind": "server", "name": "Server 1", "limit": 350, "x": 800, "y": 70 }
   ],
   "edges": [
-    { "id": "e1", "source": "u1", "target": "lb1" }
+    { "id": "e1", "source": "u1", "target": "fw1" }
   ]
 }
 
 Strict Rules:
-- "kind" MUST ONLY be one of: "users", "balancer", "server", "cache", "database".
+- "kind" MUST ONLY be one of: "users", "firewall", "balancer", "server", "cache", "database".
+- Include a "firewall" ("Edge WAF") node whenever the user mentions security, DDoS, firewall, WAF, or rate limiting.
 - Arrange nodes cleanly left-to-right so none overlap:
-  - users: x=60, y=210
-  - balancer: x=340, y=210
-  - server(s): x=640, y spaced vertically (e.g. 70, 210, 350)
-  - cache: x=940, y=210
-  - database: x=1200, y=210
-- CRITICAL WIRING RULE: Connect sequentially left-to-right: users -> balancer -> each server -> cache -> database. NEVER connect servers directly to database if a cache node exists!
-- Keep capacities realistic: unless the user asks for a broken/crashing system, set server and database limits comfortably higher than their expected load so the design stays healthy.
+  - users: x=40, y=210
+  - firewall (if used): x=290, y=210
+  - balancer: x=540, y=210
+  - server(s): x=800, y spaced vertically (e.g. 70, 210, 350)
+  - cache: x=1060, y=210
+  - database: x=1320, y=210
+- CRITICAL WIRING RULE: Connect sequentially left-to-right: users -> (firewall if present) -> balancer -> each server -> cache -> database. NEVER connect servers directly to database if a cache node exists!
+- Keep capacities realistic: unless the user asks for a broken/crashing system, set server and database limits higher than their expected load so the design stays healthy.
 - For "users", limit = incoming req/s (integer).
+- For "firewall", limit = max allowed req/s rate limit (integer).
 - For "cache", limit = cache hit percentage between 50 and 95 (integer).
 - For "server" and "database", limit = max capacity req/s (integer).
 - Every edge "source" and "target" MUST match an existing node "id".`;
