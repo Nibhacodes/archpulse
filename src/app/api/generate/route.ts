@@ -39,30 +39,25 @@ Return ONLY a JSON object in this exact format:
   "isValid": true,
   "summary": "Short 1-sentence architectural explanation",
   "nodes": [
-    { "id": "u1", "kind": "users", "name": "Users", "limit": 900, "x": 40, "y": 210 },
-    { "id": "fw1", "kind": "firewall", "name": "Edge WAF", "limit": 600, "x": 290, "y": 210 },
-    { "id": "lb1", "kind": "balancer", "name": "Load Balancer", "limit": 1000, "x": 540, "y": 210 },
-    { "id": "s1", "kind": "server", "name": "Server 1", "limit": 350, "x": 800, "y": 70 }
+    { "id": "u1", "kind": "users", "name": "Users", "limit": 900, "x": 20, "y": 180 },
+    { "id": "q1", "kind": "queue", "name": "Kafka Queue", "limit": 600, "x": 270, "y": 180 },
+    { "id": "lb1", "kind": "balancer", "name": "Load Balancer", "limit": 1000, "x": 520, "y": 180 }
   ],
   "edges": [
-    { "id": "e1", "source": "u1", "target": "fw1" }
+    { "id": "e1", "source": "u1", "target": "q1" }
   ]
 }
 
 Strict Rules:
-- "kind" MUST ONLY be one of: "users", "firewall", "balancer", "server", "cache", "database".
-- Include a "firewall" ("Edge WAF") node whenever the user mentions security, DDoS, firewall, WAF, or rate limiting.
-- Arrange nodes cleanly left-to-right so none overlap:
-  - users: x=40, y=210
-  - firewall (if used): x=290, y=210
-  - balancer: x=540, y=210
-  - server(s): x=800, y spaced vertically (e.g. 70, 210, 350)
-  - cache: x=1060, y=210
-  - database: x=1320, y=210
-- CRITICAL WIRING RULE: Connect sequentially left-to-right: users -> (firewall if present) -> balancer -> each server -> cache -> database. NEVER connect servers directly to database if a cache node exists!
-- Keep capacities realistic: unless the user asks for a broken/crashing system, set server and database limits higher than their expected load so the design stays healthy.
+- "kind" MUST ONLY be one of: "users", "firewall", "queue", "balancer", "server", "cache", "database".
+- Include "firewall" ("Edge WAF") when the user mentions security, DDoS, firewall, WAF, or rate limiting.
+- Include "queue" ("Kafka Queue") when the user mentions queue, Kafka, SQS, async, burst, flash sale, or orders.
+- Space each active layer cleanly left-to-right by 250px on the x-axis (e.g., x = 20, 270, 520, 770, 1020, 1270) so no boxes overlap. Put y=180 for single-node layers, and stack multiple servers vertically (e.g. y = 40, 180, 320).
+- CRITICAL WIRING RULE: Connect sequentially left-to-right: users -> (firewall if present) -> (queue if present) -> balancer -> each server -> cache -> database. NEVER bypass queue or cache!
+- Keep capacities realistic: unless the user asks for a broken/crashing system, set limits comfortably higher than expected load so the design stays healthy.
 - For "users", limit = incoming req/s (integer).
 - For "firewall", limit = max allowed req/s rate limit (integer).
+- For "queue", limit = consumer drain rate req/s (integer).
 - For "cache", limit = cache hit percentage between 50 and 95 (integer).
 - For "server" and "database", limit = max capacity req/s (integer).
 - Every edge "source" and "target" MUST match an existing node "id".`;
