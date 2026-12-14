@@ -3,6 +3,7 @@ import type { Node } from "@xyflow/react";
 export type ComponentKind =
   | "users"
   | "firewall"
+  | "queue"
   | "balancer"
   | "server"
   | "cache"
@@ -14,7 +15,8 @@ export type HealthStatus =
   | "warning"
   | "crashed"
   | "killed"
-  | "blocking";
+  | "blocking"
+  | "buffering";
 
 export type PanelTab = "settings" | "advisor" | "logs";
 
@@ -24,6 +26,7 @@ export type SystemNodeData = {
   limit: number;
   load: number;
   blocked?: number;
+  queued?: number;
   status: HealthStatus;
   killed?: boolean;
 };
@@ -33,6 +36,7 @@ export type SystemNode = Node<SystemNodeData, "system">;
 export const VALID_KINDS: ComponentKind[] = [
   "users",
   "firewall",
+  "queue",
   "balancer",
   "server",
   "cache",

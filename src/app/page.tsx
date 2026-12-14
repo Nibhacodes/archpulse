@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -25,9 +25,11 @@ import {
   Server,
   Zap,
   Database,
+  Layers,
   Trash2,
   Play,
   Pause,
+  Radio,
   AlertTriangle,
   CheckCircle2,
   Flame,
@@ -43,16 +45,13 @@ import {
   Download,
   Wrench,
   Maximize2,
+  Move,
   Plus,
   Globe,
   ChevronRight,
 } from "lucide-react";
 
-import {
-  VALID_KINDS,
-  type ComponentKind,
-  type SystemNode,
-} from "./types/arch";
+import { VALID_KINDS, type ComponentKind, type SystemNode } from "./types/arch";
 import { DEFAULT_LIMITS, PRESETS } from "./data/presets";
 import { calculateSimulation } from "./engine/simulate";
 import { LatencyAreaChart } from "./components/LatencyChart";
@@ -92,6 +91,14 @@ const SIDEBAR_COMPONENTS: {
     icon: <Shield className="h-3.5 w-3.5 text-cyan-300" />,
   },
   {
+    kind: "queue",
+    title: "Kafka Queue",
+    desc: "Async spike buffer",
+    iconBg: "bg-purple-500/15 border-purple-400/30",
+    hoverBorder: "hover:border-purple-400/45 hover:bg-purple-500/[0.06]",
+    icon: <Layers className="h-3.5 w-3.5 text-purple-300" />,
+  },
+  {
     kind: "balancer",
     title: "Application LB",
     desc: "L7 load distribution",
@@ -125,15 +132,24 @@ const SIDEBAR_COMPONENTS: {
   },
 ];
 
+function subscribeMobile(cb: () => void) {
+  const mq = window.matchMedia("(max-width: 1023px)");
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+const getIsMobile = () => window.matchMedia("(max-width: 1023px)").matches;
+const getIsMobileServer = () => false;
+
 function EnterpriseDashboard() {
   const [nodes, setNodes, onNodesChange] = useNodesState<SystemNode>(
     INITIAL_SIM.updatedNodes
   );
   const [edges, setEdges, onEdgesChange] = useEdgesState(INITIAL_SIM.updatedEdges);
   const [isRunning, setIsRunning] = useState(true);
+  const [liveStream, setLiveStream] = useState(true);
   const [region, setRegion] = useState("ap-south-1");
   const [activePreset, setActivePreset] = useState<
-    "crash" | "scaled" | "spike" | "ddos" | null
+    "crash" | "scaled" | "spike" | "ddos" | "queue" | null
   >("scaled");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [rightMode, setRightMode] = useState<"advisor" | "settings">("advisor");
@@ -148,6 +164,8 @@ function EnterpriseDashboard() {
   const [justGenerated, setJustGenerated] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
 
+  const isMobile = useSyncExternalStore(subscribeMobile, getIsMobile, getIsMobileServer);
+  const [mobilePan, setMobilePan] = useState(false);
   const { fitView, getNodes } = useReactFlow();
 
   const selectedNode = useMemo(
@@ -167,6 +185,7 @@ function EnterpriseDashboard() {
     }
     let score = 20;
     const hasWaf = nodes.some((n) => n.data.kind === "firewall" && !n.data.killed);
+    const hasQueue = nodes.some((n) => n.data.kind === "queue" && !n.data.killed);
     const aliveServers = nodes.filter(
       (n) => n.data.kind === "server" && !n.data.killed
     ).length;
@@ -176,23 +195,16 @@ function EnterpriseDashboard() {
     const hasCache = nodes.some((n) => n.data.kind === "cache" && !n.data.killed);
     const crashed = nodes.filter((n) => n.data.status === "crashed").length;
 
-    if (hasWaf) score += 20;
-    if (hasBalancer && aliveServers >= 2) score += 25;
+    if (hasWaf) score += 15;
+    if (hasQueue) score += 15;
+    if (hasBalancer && aliveServers >= 2) score += 20;
     else if (aliveServers >= 1) score += 10;
-    if (hasCache) score += 20;
+    if (hasCache) score += 15;
     if (crashed === 0 && isRunning) score += 15;
     score = Math.min(100, Math.max(10, score - crashed * 25));
 
     const grade =
-      score >= 90
-        ? "A+"
-        : score >= 80
-        ? "A"
-        : score >= 65
-        ? "B"
-        : score >= 50
-        ? "C"
-        : "F";
+      score >= 90 ? "A+" : score >= 80 ? "A" : score >= 65 ? "B" : score >= 50 ? "C" : "F";
     const color =
       score >= 80
         ? "text-emerald-300 border-emerald-500/35 bg-emerald-500/10"
@@ -212,6 +224,10 @@ function EnterpriseDashboard() {
       .filter((n) => n.data.kind === "firewall" && !n.data.killed)
       .reduce((sum, n) => sum + (n.data.blocked ?? 0), 0);
 
+    const totalQueued = nodes
+      .filter((n) => n.data.kind === "queue" && !n.data.killed)
+      .reduce((sum, n) => sum + (n.data.queued ?? 0), 0);
+
     const crashedNodes = nodes.filter((n) => n.data.status === "crashed");
     const warningNodes = nodes.filter((n) => n.data.status === "warning");
     const killedNodes = nodes.filter((n) => n.data.killed);
@@ -220,6 +236,7 @@ function EnterpriseDashboard() {
       return {
         totalTraffic,
         totalBlocked: 0,
+        totalQueued: 0,
         latency: "--",
         successRate: "--",
         crashedCount: 0,
@@ -262,6 +279,7 @@ function EnterpriseDashboard() {
     return {
       totalTraffic,
       totalBlocked,
+      totalQueued,
       latency: `${latencyMs} ms`,
       successRate,
       crashedCount: crashedNodes.length,
@@ -270,13 +288,26 @@ function EnterpriseDashboard() {
   }, [nodes, isRunning]);
 
   const runSimulation = useCallback(
-    (nextNodes?: SystemNode[], nextEdges?: Edge[], customNote?: string) => {
+    (
+      nextNodes?: SystemNode[],
+      nextEdges?: Edge[],
+      customNote?: string,
+      trafficMultiplier = 1,
+      isAutoTick = false
+    ) => {
       const ts = new Date().toTimeString().slice(0, 8);
       const { updatedNodes, updatedEdges, logs, fixes, latencyMs } =
-        calculateSimulation(nextNodes ?? nodes, nextEdges ?? edges, ts);
+        calculateSimulation(
+          nextNodes ?? nodes,
+          nextEdges ?? edges,
+          ts,
+          trafficMultiplier
+        );
       setNodes(updatedNodes);
       setEdges(updatedEdges);
-      setIncidentLogs(customNote ? [`${ts} ${customNote}`, ...logs] : logs);
+      if (!isAutoTick) {
+        setIncidentLogs(customNote ? [`${ts} ${customNote}`, ...logs] : logs);
+      }
       setAutoFixes(fixes);
       setLatencyHistory((prev) => [...prev.slice(-11), latencyMs]);
       setIsRunning(true);
@@ -284,13 +315,29 @@ function EnterpriseDashboard() {
     [nodes, edges, setNodes, setEdges]
   );
 
+  // Live 1.3-Second Streaming Simulation Loop
+  useEffect(() => {
+    if (!isRunning || !liveStream || nodes.length === 0) return;
+    const timer = setTimeout(() => {
+      const jitter = 0.94 + Math.random() * 0.12;
+      runSimulation(undefined, undefined, undefined, jitter, true);
+    }, 1300);
+    return () => clearTimeout(timer);
+  }, [isRunning, liveStream, nodes.length, runSimulation]);
+
   const stopSimulation = () => {
     const ts = new Date().toTimeString().slice(0, 8);
     setIsRunning(false);
     setNodes((nds) =>
       nds.map((n) => ({
         ...n,
-        data: { ...n.data, load: 0, blocked: 0, status: n.data.killed ? "killed" : "idle" },
+        data: {
+          ...n.data,
+          load: 0,
+          blocked: 0,
+          queued: 0,
+          status: n.data.killed ? "killed" : "idle",
+        },
       }))
     );
     setEdges((eds) =>
@@ -299,7 +346,7 @@ function EnterpriseDashboard() {
     setIncidentLogs([`${ts} [INFO] Simulation engine paused.`]);
   };
 
-  const loadPreset = (key: "crash" | "scaled" | "spike" | "ddos") => {
+  const loadPreset = (key: "crash" | "scaled" | "spike" | "ddos" | "queue") => {
     const preset = PRESETS[key];
     setActivePreset(key);
     setSelectedNodeId(null);
@@ -360,6 +407,7 @@ function EnterpriseDashboard() {
               name: String(n.name || safeKind),
               limit: Math.max(20, Number(n.limit) || 100),
               load: 0,
+              queued: 0,
               status: "idle",
             },
           };
@@ -394,7 +442,7 @@ function EnterpriseDashboard() {
     const nextNodes = nodes.map((n) => {
       if (n.data.status === "crashed" && !n.data.killed) {
         const safeLimit = Math.ceil((n.data.load * 1.4) / 20) * 20;
-        return { ...n, data: { ...n.data, limit: safeLimit } };
+        return { ...n, data: { ...n.data, limit: safeLimit, queued: 0 } };
       }
       return n;
     });
@@ -518,6 +566,7 @@ function EnterpriseDashboard() {
         name: kind === "users" || kind === "balancer" ? tpl.name : `${tpl.name} 0${count}`,
         limit: tpl.limit,
         load: 0,
+        queued: 0,
         status: "idle",
       },
     };
@@ -553,13 +602,12 @@ function EnterpriseDashboard() {
     : "bg-transparent";
 
   return (
-    <div className="flex min-h-screen w-full flex-col overflow-x-hidden bg-[#080A0F] text-zinc-100 lg:h-screen lg:w-screen lg:overflow-hidden">
-      {/* Top 2px Gemini Shimmer Accent Beam */}
+    <div className="flex min-h-screen w-full flex-col overflow-x-clip bg-[#080A0F] text-zinc-100 lg:h-screen lg:w-screen lg:overflow-hidden">
       <div className="h-[2px] w-full shrink-0 ai-gradient-border" />
 
-      {/* 1. RESPONSIVE HEADER (Single-row on Desktop, Clean Wrap on Mobile) */}
+      {/* 1. RESPONSIVE HEADER */}
       <header className="z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-800/90 bg-[#0B0E14] px-3 py-2.5 lg:h-14 lg:flex-nowrap lg:px-4 lg:py-0">
-        <div className="flex flex-wrap items-center gap-2.5 whitespace-nowrap">
+        <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-gradient-to-br from-emerald-500/20 via-teal-500/15 to-sky-500/20 shadow-md shadow-emerald-500/15">
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none">
               <path
@@ -592,9 +640,9 @@ function EnterpriseDashboard() {
             </p>
           </div>
 
-          <ChevronRight className="hidden h-3.5 w-3.5 text-zinc-700 lg:block" />
+          <ChevronRight className="hidden h-3.5 w-3.5 text-zinc-700 xl:block" />
 
-          <div className="hidden items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900/80 px-2 py-1 text-[11px] sm:flex">
+          <div className="hidden items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900/80 px-2 py-1 text-[11px] xl:flex">
             <Globe className="h-3 w-3 text-zinc-400" />
             <select
               value={region}
@@ -631,7 +679,7 @@ function EnterpriseDashboard() {
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            Single-Node
+            Single
           </button>
           <button
             onClick={() => loadPreset("scaled")}
@@ -661,7 +709,17 @@ function EnterpriseDashboard() {
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            DDoS Shield
+            DDoS WAF
+          </button>
+          <button
+            onClick={() => loadPreset("queue")}
+            className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+              activePreset === "queue"
+                ? "bg-purple-500/15 text-purple-300"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            Kafka Queue
           </button>
         </div>
 
@@ -683,22 +741,33 @@ function EnterpriseDashboard() {
             <Trash2 className="h-3 w-3" />
           </button>
 
-          <div className="mx-0.5 hidden h-4 w-px bg-zinc-800 sm:block" />
+          <button
+            onClick={() => setLiveStream((s) => !s)}
+            className={`flex items-center gap-1 rounded-md border px-2 py-1 font-mono text-[10px] font-bold transition ${
+              liveStream && isRunning
+                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                : "border-zinc-800 bg-zinc-900 text-zinc-400"
+            }`}
+            title="Toggle Live 1-Second Streaming"
+          >
+            <Radio className={`h-3 w-3 ${liveStream && isRunning ? "animate-pulse" : ""}`} />
+            Live
+          </button>
 
           {isRunning && (
             <>
               <button
                 onClick={killRandomServer}
-                className="flex items-center gap-1 rounded-md border border-red-500/35 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold text-red-400 transition hover:bg-red-500/20"
+                className="flex items-center gap-1 rounded-md border border-red-500/35 bg-red-500/10 px-2 py-1 text-[11px] font-semibold text-red-400 transition hover:bg-red-500/20"
               >
                 <PowerOff className="h-3 w-3" />
-                Inject Fault
+                Fault
               </button>
 
               {anyKilled && (
                 <button
                   onClick={reviveAllNodes}
-                  className="flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
+                  className="flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
                 >
                   <RotateCcw className="h-3 w-3" />
                   Restore
@@ -707,7 +776,7 @@ function EnterpriseDashboard() {
 
               <button
                 onClick={triggerTrafficSpike}
-                className="flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-500/20"
+                className="flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-500/20"
               >
                 <Flame className="h-3 w-3" />
                 +300
@@ -735,10 +804,10 @@ function EnterpriseDashboard() {
         </div>
       </header>
 
-      {/* 2. 3-ZONE BODY (Desktop: Side-by-Side | Mobile: Canvas First, Then Telemetry, Then Catalog/AI) */}
+      {/* 2. 3-ZONE BODY */}
       <div className="flex flex-1 flex-col lg:min-h-0 lg:flex-row">
-        {/* LEFT SIDEBAR (Mobile Order 3 | Desktop Order 1) */}
-        <aside className="order-3 flex w-full shrink-0 flex-col gap-4 border-t border-zinc-800/90 bg-[#0B0E14] p-3 pb-8 lg:order-1 lg:w-64 lg:overflow-y-auto lg:border-t-0 lg:border-r lg:pb-12">
+        {/* LEFT SIDEBAR */}
+        <aside className="order-3 flex w-full shrink-0 flex-col gap-3 border-t border-zinc-800/90 bg-[#0B0E14] p-3 pb-8 lg:order-1 lg:w-64 lg:overflow-y-auto lg:border-t-0 lg:border-r lg:pb-12">
           <div>
             <p className="mb-2 px-1 font-mono text-[10px] font-bold uppercase tracking-widest text-zinc-500">
               Service Catalog
@@ -748,7 +817,7 @@ function EnterpriseDashboard() {
                 <button
                   key={item.kind}
                   onClick={() => addComponent(item.kind)}
-                  className={`group flex w-full items-center justify-between rounded-lg border border-zinc-800/90 bg-[#111520] px-2.5 py-2 text-left transition ${item.hoverBorder}`}
+                  className={`group flex w-full items-center justify-between rounded-lg border border-zinc-800/90 bg-[#111520] px-2.5 py-1.5 text-left transition ${item.hoverBorder}`}
                 >
                   <div className="flex items-center gap-2.5">
                     <span
@@ -802,7 +871,7 @@ function EnterpriseDashboard() {
                   e.preventDefault();
                   runAIPrompt(aiPrompt);
                 }}
-                className="mt-2.5 space-y-2"
+                className="mt-2 space-y-2"
               >
                 <textarea
                   rows={2}
@@ -840,7 +909,7 @@ function EnterpriseDashboard() {
                 </p>
               )}
 
-              <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+              <div className="mt-2 grid grid-cols-2 gap-1.5">
                 {QUICK_AI_PROMPTS.map((q) => (
                   <button
                     key={q.label}
@@ -856,8 +925,8 @@ function EnterpriseDashboard() {
           </div>
         </aside>
 
-        {/* CENTER CANVAS (Mobile Order 1: 420px tall | Desktop Order 2: Full Height) */}
-        <main className="relative order-1 h-[420px] w-full shrink-0 bg-[#080A0F] lg:order-2 lg:h-auto lg:min-w-0 lg:flex-1">
+        {/* CENTER CANVAS */}
+        <main className="relative order-1 h-[340px] w-full shrink-0 bg-[#080A0F] lg:order-2 lg:h-auto lg:min-w-0 lg:flex-1">
           <div
             className={`pointer-events-none absolute inset-0 transition-all duration-700 ${bgGlow}`}
           />
@@ -875,6 +944,8 @@ function EnterpriseDashboard() {
                 className={`h-1.5 w-1.5 rounded-full ${
                   telemetry.crashedCount > 0
                     ? "bg-red-500"
+                    : activePreset === "queue"
+                    ? "bg-purple-400"
                     : activePreset === "ddos"
                     ? "bg-cyan-400"
                     : activePreset === "spike"
@@ -885,6 +956,8 @@ function EnterpriseDashboard() {
               <span>
                 {telemetry.crashedCount > 0
                   ? `Incident Active: ${telemetry.crashedCount} Service(s) Overloaded — Click Auto-Scale`
+                  : activePreset === "queue"
+                  ? "Kafka Queue Active — Buffering Burst Traffic Safely"
                   : activePreset === "ddos"
                   ? "Edge WAF Active — Mitigating 3,000 req/s Botnet Flood"
                   : activePreset === "spike"
@@ -895,13 +968,29 @@ function EnterpriseDashboard() {
               </span>
             </div>
 
-            <button
-              onClick={() => fitView({ padding: 0.22, duration: 350 })}
-              className="pointer-events-auto flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#0B0E14]/90 px-2.5 py-1 font-mono text-[10px] font-semibold text-zinc-300 backdrop-blur-md transition hover:border-zinc-600 hover:text-white"
-            >
-              <Maximize2 className="h-3 w-3" />
-              Fit View
-            </button>
+            <div className="flex items-center gap-1.5">
+              {isMobile && (
+                <button
+                  onClick={() => setMobilePan((p) => !p)}
+                  className={`pointer-events-auto flex items-center gap-1 rounded-md border px-2 py-1 font-mono text-[10px] font-semibold backdrop-blur-md transition ${
+                    mobilePan
+                      ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-300"
+                      : "border-zinc-800 bg-[#0B0E14]/90 text-zinc-300"
+                  }`}
+                >
+                  <Move className="h-3 w-3" />
+                  {mobilePan ? "Lock Scroll" : "Pan Map"}
+                </button>
+              )}
+
+              <button
+                onClick={() => fitView({ padding: 0.22, duration: 350 })}
+                className="pointer-events-auto flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#0B0E14]/90 px-2.5 py-1 font-mono text-[10px] font-semibold text-zinc-300 backdrop-blur-md transition hover:border-zinc-600 hover:text-white"
+              >
+                <Maximize2 className="h-3 w-3" />
+                Fit View
+              </button>
+            </div>
           </div>
 
           {isGenerating && (
@@ -921,6 +1010,10 @@ function EnterpriseDashboard() {
             nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}
+            preventScrolling={false}
+            panOnDrag={!isMobile || mobilePan}
+            zoomOnPinch={!isMobile || mobilePan}
+            className={!isMobile || mobilePan ? "" : "[&_.react-flow__pane]:!touch-pan-y"}
             defaultEdgeOptions={{
               style: { stroke: "#52525b", strokeWidth: 2 },
             }}
@@ -952,7 +1045,7 @@ function EnterpriseDashboard() {
           </ReactFlow>
         </main>
 
-        {/* RIGHT SIDEBAR (Mobile Order 2 | Desktop Order 3) */}
+        {/* RIGHT SIDEBAR */}
         <aside className="order-2 flex w-full shrink-0 flex-col border-t border-zinc-800/90 bg-[#0B0E14] lg:order-3 lg:w-76 lg:border-t-0 lg:border-l">
           <div className="border-b border-zinc-800/90 p-3.5">
             <div className="flex items-center justify-between pb-2.5">
@@ -986,7 +1079,11 @@ function EnterpriseDashboard() {
               <div>
                 <p className="flex items-center gap-1 font-mono text-[10px] text-zinc-500">
                   <ShieldCheck className="h-3 w-3" />
-                  {telemetry.totalBlocked > 0 ? "MITIGATED" : "AVAILABILITY"}
+                  {telemetry.totalBlocked > 0
+                    ? "MITIGATED"
+                    : telemetry.totalQueued > 0
+                    ? "QUEUED"
+                    : "AVAILABILITY"}
                 </p>
                 <p
                   className={`whitespace-nowrap font-mono text-sm font-bold ${
@@ -994,11 +1091,15 @@ function EnterpriseDashboard() {
                       ? "text-red-400"
                       : telemetry.totalBlocked > 0
                       ? "text-cyan-400"
+                      : telemetry.totalQueued > 0
+                      ? "text-purple-300"
                       : "text-emerald-400"
                   }`}
                 >
                   {telemetry.totalBlocked > 0
                     ? `${telemetry.totalBlocked} req/s`
+                    : telemetry.totalQueued > 0
+                    ? `${telemetry.totalQueued} msgs`
                     : telemetry.successRate}
                 </p>
               </div>
@@ -1054,8 +1155,8 @@ function EnterpriseDashboard() {
               <div className="space-y-2">
                 {autoFixes.length === 0 ? (
                   <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2.5 text-xs leading-relaxed text-emerald-300">
-                    All services healthy. Use <strong>Inject Fault</strong> or{" "}
-                    <strong>+300 Burst</strong> to test resilience.
+                    All services healthy. Try <strong>Kafka Queue</strong> or{" "}
+                    <strong>Fault</strong> to test resilience.
                   </div>
                 ) : (
                   <>
@@ -1097,6 +1198,8 @@ function EnterpriseDashboard() {
                         ? "INGRESS RATE"
                         : selectedNode.data.kind === "firewall"
                         ? "WAF RATE LIMIT"
+                        : selectedNode.data.kind === "queue"
+                        ? "QUEUE DRAIN RATE"
                         : selectedNode.data.kind === "cache"
                         ? "CACHE HIT RATIO"
                         : "MAX CAPACITY"}
@@ -1161,6 +1264,8 @@ function EnterpriseDashboard() {
                 const logColor =
                   log.includes("[CRIT]") || log.includes("[DOWN]") || log.includes("[FAULT]")
                     ? "text-red-400"
+                    : log.includes("[QUEUE]")
+                    ? "text-purple-300"
                     : log.includes("[SHIELD]") || log.includes("[WAF]")
                     ? "text-cyan-300"
                     : log.includes("[AI]")

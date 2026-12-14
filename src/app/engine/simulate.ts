@@ -4,12 +4,14 @@ import type { HealthStatus, SystemNode } from "../types/arch";
 export function calculateSimulation(
   currentNodes: SystemNode[],
   currentEdges: Edge[],
-  timestamp = "READY"
+  timestamp = "READY",
+  trafficMultiplier = 1
 ) {
   const nodeMap = new Map(currentNodes.map((n) => [n.id, n]));
   const outgoing = new Map<string, string[]>();
   const indegree = new Map<string, number>();
   const loadMap = new Map<string, number>();
+  const queuedMap = new Map<string, number>();
 
   const logs: string[] = [];
   const fixes: string[] = [];
@@ -17,7 +19,12 @@ export function calculateSimulation(
   currentNodes.forEach((n) => {
     outgoing.set(n.id, []);
     indegree.set(n.id, 0);
-    loadMap.set(n.id, n.data.kind === "users" && !n.data.killed ? n.data.limit : 0);
+    const initialTraffic =
+      n.data.kind === "users" && !n.data.killed
+        ? Math.max(10, Math.round(n.data.limit * trafficMultiplier))
+        : 0;
+    loadMap.set(n.id, initialTraffic);
+    queuedMap.set(n.id, 0);
   });
 
   currentEdges.forEach((e) => {
@@ -42,16 +49,19 @@ export function calculateSimulation(
     const incoming = loadMap.get(id) ?? 0;
     const targets = outgoing.get(id) ?? [];
 
-    const outgoingTraffic = node.data.killed
-      ? 0
-      : node.data.kind === "firewall"
-      ? Math.min(incoming, node.data.limit)
-      : node.data.kind === "cache"
-      ? Math.round(incoming * (1 - node.data.limit / 100))
-      : incoming;
-
+    let outgoingTraffic = incoming;
     if (node.data.killed) {
+      outgoingTraffic = 0;
       logs.push(`${timestamp} [DOWN] ${node.data.name} unreachable (0 req/s).`);
+    } else if (node.data.kind === "firewall") {
+      outgoingTraffic = Math.min(incoming, node.data.limit);
+    } else if (node.data.kind === "queue") {
+      const prevQueued = node.data.queued ?? 0;
+      const totalWaiting = incoming + prevQueued;
+      outgoingTraffic = Math.min(totalWaiting, node.data.limit);
+      queuedMap.set(node.id, Math.max(0, totalWaiting - outgoingTraffic));
+    } else if (node.data.kind === "cache") {
+      outgoingTraffic = Math.round(incoming * (1 - node.data.limit / 100));
     }
 
     if (targets.length > 0) {
@@ -87,6 +97,7 @@ export function calculateSimulation(
 
   const updatedNodes: SystemNode[] = currentNodes.map((n) => {
     const load = loadMap.get(n.id) ?? 0;
+    const queued = queuedMap.get(n.id) ?? 0;
     let blocked = 0;
     let status: HealthStatus = "idle";
 
@@ -94,7 +105,7 @@ export function calculateSimulation(
       status = "killed";
     } else if (n.data.kind === "users") {
       status = "healthy";
-    } else if (load === 0) {
+    } else if (load === 0 && queued === 0) {
       status = "idle";
     } else if (n.data.kind === "firewall") {
       blocked = Math.max(0, load - n.data.limit);
@@ -105,6 +116,25 @@ export function calculateSimulation(
         );
       } else {
         logs.push(`${timestamp} [WAF] ${n.data.name} passed ${load} req/s.`);
+      }
+    } else if (n.data.kind === "queue") {
+      const maxBuffer = n.data.limit * 8;
+      if (queued > maxBuffer) {
+        status = "crashed";
+        logs.push(
+          `${timestamp} [CRIT] ${n.data.name} buffer overflow (${queued}/${maxBuffer} msgs).`
+        );
+        fixes.push(
+          `${n.data.name}: Increase consumer drain rate above ${load} req/s.`
+        );
+      } else if (queued > 0) {
+        status = "buffering";
+        logs.push(
+          `${timestamp} [QUEUE] ${n.data.name} buffering ${queued} msgs (draining ${n.data.limit}/s).`
+        );
+      } else {
+        status = "healthy";
+        logs.push(`${timestamp} [QUEUE] ${n.data.name} draining ${load} req/s (0 backlog).`);
       }
     } else if (n.data.kind === "balancer") {
       const aliveTargets = (outgoing.get(n.id) ?? []).filter(
@@ -126,7 +156,7 @@ export function calculateSimulation(
         );
         if (n.data.kind === "server") {
           fixes.push(
-            `${n.data.name}: Place Edge WAF upstream, scale replicas, or provision ${load}+ req/s.`
+            `${n.data.name}: Place Kafka Queue / Edge WAF upstream, or scale to ${load}+ req/s.`
           );
         } else {
           fixes.push(
@@ -141,7 +171,7 @@ export function calculateSimulation(
       }
     }
 
-    return { ...n, data: { ...n.data, load, blocked, status } };
+    return { ...n, data: { ...n.data, load, blocked, queued, status } };
   });
 
   if (fixes.length === 0 && logs.length > 0) {
@@ -165,6 +195,8 @@ export function calculateSimulation(
     const stroke =
       targetStatus === "crashed"
         ? "#ef4444"
+        : targetStatus === "buffering"
+        ? "#a855f7"
         : targetStatus === "blocking"
         ? "#06b6d4"
         : targetStatus === "warning"
@@ -196,7 +228,7 @@ export function calculateSimulation(
       ? Math.round(350 + worstRatio * 220)
       : warningCount > 0
       ? Math.round(75 + worstRatio * 40)
-      : Math.round(22 + updatedNodes.length * 4);
+      : Math.round(20 + updatedNodes.length * 4 + Math.round((trafficMultiplier - 1) * 40));
 
   return { updatedNodes, updatedEdges, logs, fixes, latencyMs };
 }

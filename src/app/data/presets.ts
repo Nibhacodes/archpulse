@@ -4,6 +4,7 @@ import type { ComponentKind, SystemNode } from "../types/arch";
 export const DEFAULT_LIMITS: Record<ComponentKind, { name: string; limit: number }> = {
   users: { name: "Ingress Traffic", limit: 300 },
   firewall: { name: "Edge WAF", limit: 450 },
+  queue: { name: "Kafka Queue", limit: 450 },
   balancer: { name: "Load Balancer", limit: 1000 },
   server: { name: "Compute Node", limit: 160 },
   cache: { name: "Redis Cache", limit: 85 },
@@ -11,7 +12,7 @@ export const DEFAULT_LIMITS: Record<ComponentKind, { name: string; limit: number
 };
 
 export const PRESETS: Record<
-  "crash" | "scaled" | "spike" | "ddos",
+  "crash" | "scaled" | "spike" | "ddos" | "queue",
   { nodes: SystemNode[]; edges: Edge[] }
 > = {
   crash: {
@@ -204,6 +205,61 @@ export const PRESETS: Record<
       { id: "e-s1-c", source: "s1", target: "c1" },
       { id: "e-s2-c", source: "s2", target: "c1" },
       { id: "e-s3-c", source: "s3", target: "c1" },
+      { id: "e-c-d", source: "c1", target: "d1" },
+    ],
+  },
+  queue: {
+    nodes: [
+      {
+        id: "u1",
+        type: "system",
+        position: { x: 20, y: 170 },
+        data: { kind: "users", name: "Flash Burst", limit: 700, load: 0, status: "idle" },
+      },
+      {
+        id: "q1",
+        type: "system",
+        position: { x: 265, y: 170 },
+        data: { kind: "queue", name: "Kafka Queue", limit: 450, load: 0, queued: 0, status: "idle" },
+      },
+      {
+        id: "lb1",
+        type: "system",
+        position: { x: 510, y: 170 },
+        data: { kind: "balancer", name: "Application LB", limit: 1000, load: 0, status: "idle" },
+      },
+      {
+        id: "s1",
+        type: "system",
+        position: { x: 755, y: 85 },
+        data: { kind: "server", name: "Worker 01", limit: 300, load: 0, status: "idle" },
+      },
+      {
+        id: "s2",
+        type: "system",
+        position: { x: 755, y: 255 },
+        data: { kind: "server", name: "Worker 02", limit: 300, load: 0, status: "idle" },
+      },
+      {
+        id: "c1",
+        type: "system",
+        position: { x: 1000, y: 170 },
+        data: { kind: "cache", name: "Redis Cluster", limit: 85, load: 0, status: "idle" },
+      },
+      {
+        id: "d1",
+        type: "system",
+        position: { x: 1245, y: 170 },
+        data: { kind: "database", name: "Orders RDS", limit: 100, load: 0, status: "idle" },
+      },
+    ],
+    edges: [
+      { id: "e-u-q", source: "u1", target: "q1" },
+      { id: "e-q-lb", source: "q1", target: "lb1" },
+      { id: "e-lb-s1", source: "lb1", target: "s1" },
+      { id: "e-lb-s2", source: "lb1", target: "s2" },
+      { id: "e-s1-c", source: "s1", target: "c1" },
+      { id: "e-s2-c", source: "s2", target: "c1" },
       { id: "e-c-d", source: "c1", target: "d1" },
     ],
   },

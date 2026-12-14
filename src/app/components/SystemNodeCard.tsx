@@ -17,6 +17,7 @@ import type {
 const SERVICE_TAGS: Record<ComponentKind, string> = {
   users: "INGRESS",
   firewall: "CLOUD WAF",
+  queue: "KAFKA / SQS",
   balancer: "L7 ALB",
   server: "COMPUTE",
   cache: "REDIS",
@@ -44,6 +45,14 @@ function ServiceBadgeIcon({ kind }: { kind: ComponentKind }) {
             strokeWidth="1.7"
           />
           <path d="M9 12L11 14L15.5 9.5" stroke="#ecfeff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case "queue":
+      return (
+        <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none">
+          <rect x="3.5" y="5" width="4" height="14" rx="1.2" fill="#a855f7" fillOpacity="0.35" stroke="#c084fc" strokeWidth="1.5" />
+          <rect x="10" y="5" width="4" height="14" rx="1.2" fill="#a855f7" fillOpacity="0.35" stroke="#c084fc" strokeWidth="1.5" />
+          <rect x="16.5" y="5" width="4" height="14" rx="1.2" fill="#a855f7" fillOpacity="0.35" stroke="#c084fc" strokeWidth="1.5" />
         </svg>
       );
     case "balancer":
@@ -100,6 +109,8 @@ export function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
       "border-amber-500/40 border-l-amber-400 bg-[#17150F] shadow-[0_8px_24px_rgba(0,0,0,0.45)]",
     blocking:
       "border-cyan-500/40 border-l-cyan-400 bg-[#0D171E] shadow-[0_8px_24px_rgba(0,0,0,0.45)]",
+    buffering:
+      "border-purple-500/45 border-l-purple-400 bg-[#150F1E] shadow-[0_8px_24px_rgba(0,0,0,0.45)]",
     crashed:
       "border-red-500/60 border-l-red-500 bg-[#1C0E11] shadow-[0_0_24px_rgba(239,68,68,0.28)]",
     killed:
@@ -111,6 +122,7 @@ export function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
     healthy: "bg-emerald-400",
     warning: "bg-amber-400",
     blocking: "bg-cyan-400",
+    buffering: "bg-purple-400 animate-pulse",
     crashed: "bg-red-500 animate-ping",
     killed: "bg-red-600",
   };
@@ -120,6 +132,7 @@ export function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
     healthy: "bg-emerald-500/10 text-emerald-400 border-emerald-500/30",
     warning: "bg-amber-500/10 text-amber-300 border-amber-500/30",
     blocking: "bg-cyan-500/10 text-cyan-300 border-cyan-500/30",
+    buffering: "bg-purple-500/15 text-purple-300 border-purple-500/35",
     crashed: "bg-red-600 text-white border-red-500",
     killed: "bg-zinc-900 text-red-400 border-red-500/30",
   };
@@ -127,6 +140,7 @@ export function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
   const iconBg: Record<ComponentKind, string> = {
     users: "bg-sky-500/10 border-sky-400/25",
     firewall: "bg-cyan-500/10 border-cyan-400/25",
+    queue: "bg-purple-500/10 border-purple-400/25",
     balancer: "bg-amber-500/10 border-amber-400/25",
     server: "bg-emerald-500/10 border-emerald-400/25",
     cache: "bg-orange-500/10 border-orange-400/25",
@@ -139,6 +153,8 @@ export function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
     ? `${data.limit} req/s ingress`
     : data.kind === "firewall"
     ? `Limit: ${data.limit} req/s`
+    : data.kind === "queue"
+    ? `Drain: ${data.limit} req/s`
     : data.kind === "balancer"
     ? "L7 Traffic Splitter"
     : data.kind === "cache"
@@ -153,6 +169,9 @@ export function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
   const pct = hasBar
     ? Math.round((data.load / Math.max(1, data.limit)) * 100)
     : 0;
+
+  const queueMax = Math.max(1, data.limit * 8);
+  const queuePct = Math.min(100, Math.round(((data.queued ?? 0) / queueMax) * 100));
 
   const barColor =
     data.status === "crashed"
@@ -191,6 +210,8 @@ export function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
               ? "OFFLINE"
               : data.status === "blocking"
               ? "MITIGATING"
+              : data.status === "buffering"
+              ? "BUFFERING"
               : data.status}
           </span>
         )}
@@ -244,6 +265,31 @@ export function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
                 >
                   {data.blocked ?? 0} req/s
                 </span>
+              </div>
+            </div>
+          ) : data.kind === "queue" ? (
+            <div className="space-y-1 font-mono text-[11px] tabular-nums">
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-400">QUEUED</span>
+                <span
+                  className={`font-semibold ${
+                    data.status === "crashed"
+                      ? "text-red-400"
+                      : (data.queued ?? 0) > 0
+                      ? "text-purple-300"
+                      : "text-emerald-400"
+                  }`}
+                >
+                  {data.queued ?? 0} msgs
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    data.status === "crashed" ? "bg-red-500" : "bg-purple-400"
+                  }`}
+                  style={{ width: `${queuePct}%` }}
+                />
               </div>
             </div>
           ) : (
