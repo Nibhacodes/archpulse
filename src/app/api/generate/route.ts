@@ -14,9 +14,9 @@ export async function POST(req: Request) {
 
     const body = await req.json();
     const userPrompt = String(body.prompt ?? "").trim();
-    if (userPrompt.length < 3) {
+    if (userPrompt.length > 400) {
       return NextResponse.json(
-        { error: "Please describe an app or backend (e.g. 'Zomato for 900 req/s')." },
+        { error: "Prompt is too long. Please keep it under 400 characters." },
         { status: 400 }
       );
     }

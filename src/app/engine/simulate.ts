@@ -79,7 +79,7 @@ export function calculateSimulation(
           });
         } else if (incoming > 0) {
           logs.push(`${timestamp} [CRIT] ${node.data.name}: 503 No healthy upstream.`);
-          fixes.push("Restore an instance or attach a healthy Compute Node.");
+          fixes.push(`${node.data.name}: Restore an offline instance or attach a Compute Node.`);
         }
       } else {
         targets.forEach((tid) => {
@@ -92,7 +92,16 @@ export function calculateSimulation(
         indegree.set(targetId, nextDeg);
         if (nextDeg <= 0) queue.push(targetId);
       });
+    } else if (node.data.kind === "balancer" && !node.data.killed && incoming > 0) {
+      logs.push(`${timestamp} [CRIT] ${node.data.name} has 0 connected servers.`);
+      fixes.push(`${node.data.name}: Connect at least one Compute Node to its right port.`);
     }
+  }
+
+  // Detect circular loop wires (cycles)
+  if (visited.size < currentNodes.length) {
+    logs.push(`${timestamp} [WARN] Circular loop detected in routing wires.`);
+    fixes.push("Circular loop detected: Remove backward wire creating a cycle.");
   }
 
   const updatedNodes: SystemNode[] = currentNodes.map((n) => {
@@ -103,6 +112,9 @@ export function calculateSimulation(
 
     if (n.data.killed) {
       status = "killed";
+      if (load > 0) {
+        fixes.push(`${n.data.name} is offline and dropping ${load} req/s. Click Restore.`);
+      }
     } else if (n.data.kind === "users") {
       status = "healthy";
     } else if (load === 0 && queued === 0) {
@@ -209,9 +221,12 @@ export function calculateSimulation(
 
   let worstRatio = 0;
   let crashedCount = 0;
+  let deadDroppedCount = 0;
   let warningCount = 0;
+
   updatedNodes.forEach((n) => {
     if (n.data.status === "crashed") crashedCount++;
+    if (n.data.killed && n.data.load > 0) deadDroppedCount++;
     if (n.data.status === "warning") warningCount++;
     if (
       !n.data.killed &&
@@ -224,7 +239,9 @@ export function calculateSimulation(
   });
 
   const latencyMs =
-    crashedCount > 0
+    deadDroppedCount > 0
+      ? 999
+      : crashedCount > 0
       ? Math.round(350 + worstRatio * 220)
       : warningCount > 0
       ? Math.round(75 + worstRatio * 40)

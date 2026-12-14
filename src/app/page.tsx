@@ -193,7 +193,9 @@ function EnterpriseDashboard() {
       (n) => n.data.kind === "balancer" && !n.data.killed
     );
     const hasCache = nodes.some((n) => n.data.kind === "cache" && !n.data.killed);
-    const crashed = nodes.filter((n) => n.data.status === "crashed").length;
+    const crashed = nodes.filter(
+      (n) => n.data.status === "crashed" || (n.data.killed && n.data.load > 0)
+    ).length;
 
     if (hasWaf) score += 15;
     if (hasQueue) score += 15;
@@ -228,9 +230,12 @@ function EnterpriseDashboard() {
       .filter((n) => n.data.kind === "queue" && !n.data.killed)
       .reduce((sum, n) => sum + (n.data.queued ?? 0), 0);
 
-    const crashedNodes = nodes.filter((n) => n.data.status === "crashed");
-    const warningNodes = nodes.filter((n) => n.data.status === "warning");
+    const crashedNodes = nodes.filter(
+      (n) => n.data.status === "crashed" || (n.data.killed && n.data.load > 0)
+    );
+    const deadDropNodes = nodes.filter((n) => n.data.killed && n.data.load > 0);
     const killedNodes = nodes.filter((n) => n.data.killed);
+    const warningNodes = nodes.filter((n) => n.data.status === "warning");
 
     if (!isRunning) {
       return {
@@ -256,14 +261,17 @@ function EnterpriseDashboard() {
       }
     });
 
-    const hasFailures = crashedNodes.length > 0 || killedNodes.length > 0;
     const successRate =
-      crashedNodes.length > 0
-        ? `${Math.max(10, Math.round((1 / worstRatio) * 100))}%`
+      deadDropNodes.length > 0
+        ? "0%"
+        : crashedNodes.length > 0
+        ? `${Math.max(10, Math.round((1 / Math.max(1, worstRatio)) * 100))}%`
         : "100%";
 
     const latencyMs =
-      crashedNodes.length > 0
+      deadDropNodes.length > 0
+        ? 999
+        : crashedNodes.length > 0
         ? Math.round(350 + worstRatio * 220)
         : warningNodes.length > 0
         ? Math.round(75 + worstRatio * 40)
@@ -272,7 +280,7 @@ function EnterpriseDashboard() {
     const chartStatus =
       crashedNodes.length > 0
         ? ("crashed" as const)
-        : warningNodes.length > 0 || hasFailures
+        : warningNodes.length > 0 || deadDropNodes.length > 0
         ? ("warning" as const)
         : ("healthy" as const);
 
@@ -294,11 +302,16 @@ function EnterpriseDashboard() {
       customNote?: string,
       trafficMultiplier = 1,
       isAutoTick = false
-    ) => {
+) => {
+      const targetNodes = nextNodes ?? nodes;
+      if (targetNodes.length === 0) {
+        setIncidentLogs(["[INFO] Add a service node or pick a scenario before running."]);
+        return;
+      }
       const ts = new Date().toTimeString().slice(0, 8);
       const { updatedNodes, updatedEdges, logs, fixes, latencyMs } =
         calculateSimulation(
-          nextNodes ?? nodes,
+          targetNodes,
           nextEdges ?? edges,
           ts,
           trafficMultiplier
@@ -357,7 +370,7 @@ function EnterpriseDashboard() {
       `[LOAD] Switched to "${key.toUpperCase()}" blueprint.`
     );
     if (key === "crash" || key === "spike") setRightMode("advisor");
-    setTimeout(() => fitView({ padding: 0.22, duration: 400 }), 40);
+    setTimeout(() => fitView({ padding: 0.22, duration: 400 }), 100);
   };
 
   const runAIPrompt = async (promptText: string) => {
@@ -430,7 +443,7 @@ function EnterpriseDashboard() {
       setAiPrompt("");
       setJustGenerated(true);
       setTimeout(() => setJustGenerated(false), 1200);
-      setTimeout(() => fitView({ padding: 0.22, duration: 450 }), 50);
+      setTimeout(() => fitView({ padding: 0.22, duration: 400 }), 100);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -439,17 +452,31 @@ function EnterpriseDashboard() {
   };
 
   const autoScaleFix = () => {
-    const nextNodes = nodes.map((n) => {
-      if (n.data.status === "crashed" && !n.data.killed) {
-        const safeLimit = Math.ceil((n.data.load * 1.4) / 20) * 20;
-        return { ...n, data: { ...n.data, limit: safeLimit, queued: 0 } };
+    let workingNodes = nodes.map((n) =>
+      n.data.killed ? { ...n, data: { ...n.data, killed: false } } : n
+    );
+
+    // Run up to 4 passes so fixing an upstream Queue also scales downstream Workers
+    for (let pass = 0; pass < 4; pass++) {
+      const sim = calculateSimulation(workingNodes, edges);
+      const hasCrash = sim.updatedNodes.some((n) => n.data.status === "crashed");
+      if (!hasCrash) {
+        workingNodes = sim.updatedNodes;
+        break;
       }
-      return n;
-    });
+      workingNodes = sim.updatedNodes.map((n) => {
+        if (n.data.status === "crashed") {
+          const safeLimit = Math.ceil((Math.max(n.data.load, n.data.limit) * 1.4) / 20) * 20;
+          return { ...n, data: { ...n.data, limit: safeLimit, queued: 0 } };
+        }
+        return n;
+      });
+    }
+
     runSimulation(
-      nextNodes,
+      workingNodes,
       edges,
-      "[AUTOSCALE] Provisioned safe capacity across overloaded nodes."
+      "[AUTOSCALE] Restored & provisioned safe capacity across all layers."
     );
   };
 
@@ -470,7 +497,7 @@ function EnterpriseDashboard() {
         nodesBounds,
         imageWidth,
         imageHeight,
-        0.4,
+        0.2,
         2,
         0.15
       );
@@ -1010,6 +1037,8 @@ function EnterpriseDashboard() {
             nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}
+            minZoom={0.25}
+            maxZoom={2}
             preventScrolling={false}
             panOnDrag={!isMobile || mobilePan}
             zoomOnPinch={!isMobile || mobilePan}
