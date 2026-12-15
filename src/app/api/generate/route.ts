@@ -80,6 +80,12 @@ Strict Rules:
 
     const data = await res.json();
     if (!res.ok) {
+      if (res.status === 429) {
+        return NextResponse.json(
+          { error: "AI is busy right now. Please wait 5 seconds and try again." },
+          { status: 429 }
+        );
+      }
       return NextResponse.json(
         { error: data?.error?.message || "Groq API error" },
         { status: res.status }

@@ -82,6 +82,11 @@ export function calculateSimulation(
           fixes.push(`${node.data.name}: Restore an offline instance or attach a Compute Node.`);
         }
       } else {
+        if (targets.length > 1 && outgoingTraffic > 0 && !node.data.killed) {
+          fixes.push(
+            `${node.data.name} splits to ${targets.length} targets without a Load Balancer — insert an Application LB.`
+          );
+        }
         targets.forEach((tid) => {
           loadMap.set(tid, (loadMap.get(tid) ?? 0) + outgoingTraffic);
         });

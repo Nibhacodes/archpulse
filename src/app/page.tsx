@@ -202,7 +202,7 @@ function EnterpriseDashboard() {
     if (hasBalancer && aliveServers >= 2) score += 20;
     else if (aliveServers >= 1) score += 10;
     if (hasCache) score += 15;
-    if (crashed === 0 && isRunning) score += 15;
+    if (crashed === 0) score += 15;
     score = Math.min(100, Math.max(10, score - crashed * 25));
 
     const grade =
@@ -220,7 +220,7 @@ function EnterpriseDashboard() {
   const telemetry = useMemo(() => {
     const totalTraffic = nodes
       .filter((n) => n.data.kind === "users" && !n.data.killed)
-      .reduce((sum, n) => sum + n.data.limit, 0);
+      .reduce((sum, n) => sum + (n.data.load > 0 ? n.data.load : n.data.limit), 0);
 
     const totalBlocked = nodes
       .filter((n) => n.data.kind === "firewall" && !n.data.killed)
@@ -261,13 +261,13 @@ function EnterpriseDashboard() {
       }
     });
 
+    const deadDroppedLoad = deadDropNodes.reduce((s, n) => s + n.data.load, 0);
     const successRate =
-      deadDropNodes.length > 0
-        ? "0%"
+      deadDropNodes.length > 0 && totalTraffic > 0
+        ? `${Math.max(0, Math.round(((totalTraffic - deadDroppedLoad) / totalTraffic) * 100))}%`
         : crashedNodes.length > 0
         ? `${Math.max(10, Math.round((1 / Math.max(1, worstRatio)) * 100))}%`
         : "100%";
-
     const latencyMs =
       deadDropNodes.length > 0
         ? 999
@@ -390,6 +390,7 @@ function EnterpriseDashboard() {
 
       const data = await res.json();
       if (!res.ok) {
+        
         throw new Error(data.error || "Failed to generate architecture");
       }
 
@@ -456,7 +457,6 @@ function EnterpriseDashboard() {
       n.data.killed ? { ...n, data: { ...n.data, killed: false } } : n
     );
 
-    // Run up to 4 passes so fixing an upstream Queue also scales downstream Workers
     for (let pass = 0; pass < 4; pass++) {
       const sim = calculateSimulation(workingNodes, edges);
       const hasCrash = sim.updatedNodes.some((n) => n.data.status === "crashed");
@@ -465,8 +465,14 @@ function EnterpriseDashboard() {
         break;
       }
       workingNodes = sim.updatedNodes.map((n) => {
-        if (n.data.status === "crashed") {
-          const safeLimit = Math.ceil((Math.max(n.data.load, n.data.limit) * 1.4) / 20) * 20;
+        if (
+          n.data.status === "crashed" &&
+          (n.data.kind === "server" ||
+            n.data.kind === "database" ||
+            n.data.kind === "queue")
+        ) {
+          const safeLimit =
+            Math.ceil((Math.max(n.data.load, n.data.limit) * 1.4) / 20) * 20;
           return { ...n, data: { ...n.data, limit: safeLimit, queued: 0 } };
         }
         return n;
@@ -753,7 +759,8 @@ function EnterpriseDashboard() {
         <div className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
           <button
             onClick={exportDiagramPNG}
-            className="flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-[10px] font-semibold text-zinc-300 transition hover:border-zinc-700 hover:text-white"
+            disabled={nodes.length === 0}
+            className="flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-[10px] font-semibold text-zinc-300 transition hover:border-zinc-700 hover:text-white disabled:opacity-40"
             title="Export Diagram as PNG"
           >
             <Download className="h-3 w-3" />
@@ -1048,6 +1055,22 @@ function EnterpriseDashboard() {
             }}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
+            onNodesDelete={(deleted) => {
+              if (!isRunning) return;
+              const deletedIds = new Set(deleted.map((d) => d.id));
+              const remainingNodes = nodes.filter((n) => !deletedIds.has(n.id));
+              const remainingEdges = edges.filter(
+                (e) => !deletedIds.has(e.source) && !deletedIds.has(e.target)
+              );
+              if (remainingNodes.length === 0) stopSimulation();
+              else runSimulation(remainingNodes, remainingEdges, "[EDIT] Removed service node.");
+            }}
+            onEdgesDelete={(deleted) => {
+              if (!isRunning) return;
+              const deletedIds = new Set(deleted.map((d) => d.id));
+              const remainingEdges = edges.filter((e) => !deletedIds.has(e.id));
+              runSimulation(nodes, remainingEdges, "[EDIT] Removed route connection.");
+            }}
             onConnect={onConnect}
             onNodeClick={(_, node) => {
               setSelectedNodeId(node.id);
@@ -1108,7 +1131,9 @@ function EnterpriseDashboard() {
               <div>
                 <p className="flex items-center gap-1 font-mono text-[10px] text-zinc-500">
                   <ShieldCheck className="h-3 w-3" />
-                  {telemetry.totalBlocked > 0
+                  {telemetry.crashedCount > 0
+                    ? "AVAILABILITY"
+                    : telemetry.totalBlocked > 0
                     ? "MITIGATED"
                     : telemetry.totalQueued > 0
                     ? "QUEUED"
@@ -1125,7 +1150,9 @@ function EnterpriseDashboard() {
                       : "text-emerald-400"
                   }`}
                 >
-                  {telemetry.totalBlocked > 0
+                  {telemetry.crashedCount > 0
+                    ? telemetry.successRate
+                    : telemetry.totalBlocked > 0
                     ? `${telemetry.totalBlocked} req/s`
                     : telemetry.totalQueued > 0
                     ? `${telemetry.totalQueued} msgs`
@@ -1181,8 +1208,12 @@ function EnterpriseDashboard() {
 
           <div className="max-h-48 overflow-y-auto border-b border-zinc-800/90 p-3.5">
             {rightMode === "advisor" ? (
-              <div className="space-y-2">
-                {autoFixes.length === 0 ? (
+           <div className="space-y-2">
+             {!isRunning ? (
+               <div className="rounded-lg border border-zinc-700 bg-zinc-900/70 p-2.5 text-xs leading-relaxed text-zinc-400">
+                 Simulation paused. Click <strong>Run</strong> to test live traffic.
+               </div>
+             ) : autoFixes.length === 0 ? (
                   <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2.5 text-xs leading-relaxed text-emerald-300">
                     All services healthy. Try <strong>Kafka Queue</strong> or{" "}
                     <strong>Fault</strong> to test resilience.
@@ -1246,8 +1277,8 @@ function EnterpriseDashboard() {
                         selectedNode.data.kind === "cache"
                           ? 95
                           : selectedNode.data.kind === "users"
-                          ? 4000
-                          : 2000
+                          ? Math.max(4000, selectedNode.data.limit)
+                          : Math.max(2000, selectedNode.data.limit)
                       }
                       step={selectedNode.data.kind === "cache" ? 5 : 20}
                       value={selectedNode.data.limit}

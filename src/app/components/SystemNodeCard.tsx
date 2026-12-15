@@ -150,7 +150,7 @@ export function SystemNodeCard({ data, selected }: NodeProps<SystemNode>) {
   const subtitle = data.killed
     ? "INSTANCE OFFLINE"
     : data.kind === "users"
-    ? `${data.limit} req/s ingress`
+    ? `${data.load > 0 ? data.load : data.limit} req/s ingress`
     : data.kind === "firewall"
     ? `Limit: ${data.limit} req/s`
     : data.kind === "queue"
